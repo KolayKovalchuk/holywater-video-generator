@@ -11,5 +11,6 @@ Each shortcut narrows the PoC on purpose. A shortcut that is hard to undo or tha
 | D6 | English only | | | [0003](adr/0003-english-only.md) |
 | – | One preset narrator voice, emotion fixed in config | | | [0008](adr/0008-tts-minimax-speech-02-hd.md) |
 | – | libSQL (SQLite file) instead of Postgres for workflow state | | | [0004](adr/0004-orchestrator-mastra.md) |
+| – | One fixed strictness for the STT check: the normalised transcript must match the line exactly | The task requires the line word for word, and one fixed rule is the simplest to build and test | Strictness set in config, per project or per line: for example exact, ignore filler words, or allow up to N word edits. Each level is compared in the eval report by its false-failure and false-pass rates | |
 | – | Small eval set (6–8 ideas) | Cost and time | A versioned set of 50+ ideas, regression runs in CI, a human rating panel | |
 | – | Cost and latency in logs and the `generation_jobs` table only | No time for dashboards | Tracing (e.g. OpenTelemetry or an LLM tracing tool) with dashboards and alerts | |

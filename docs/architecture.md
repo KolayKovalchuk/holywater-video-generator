@@ -26,6 +26,12 @@ Why the line is a separate voiceover, and how its length sets the video length: 
 `TtsProvider` has the same three operations as `VideoProvider`: submit a line with the voice settings, get status and get result. A result carries the audio URL, the real duration, a cost estimate and the latency. Each model has its own input mapper.
 
 Resume follows the same rule as [`video`](#video--video-provider): the `request_id` goes into `generation_jobs` before polling, and a job with a `request_id` is never resubmitted.
+### `verify_audio` — STT provider
+Model, fallback, request settings and the rule that the request never contains the line: [ADR 0010](adr/0010-stt-elevenlabs-scribe.md). Escalation to a human after the retry cap: [ADR 0009](adr/0009-human-review-after-verify-cap.md). The stage calls fal only through `SttProvider`, never the fal client directly.
+
+`SttProvider` has the same three operations as `TtsProvider`: submit an audio URL with the STT settings, get status and get result. A result carries the transcript, a list of words with start and end times in seconds, a cost estimate and the latency. Each model has its own input mapper, and its own output mapper that turns the model's response into that result, so `verify_audio` never sees a model's raw format.
+
+Resume follows the same rule as [`video`](#video--video-provider): the `request_id` goes into `generation_jobs` before polling, and a job with a `request_id` is never resubmitted.
 ### `video` — Video provider
 fal client, per-model mappers and config selection: [ADR 0005](adr/0005-video-provider-fal.md). Which models are used for dev and final runs: [ADR 0006](adr/0006-video-models.md). The stage calls fal only through `VideoProvider`, never the fal client directly.
 
@@ -53,7 +59,8 @@ Cost and latency are recorded in `generation_jobs`, one row per attempt, so tota
 TODO (Phase 3): a table of failure, action and retry limit per stage.
 
 ## Human-in-the-loop
-TODO (Phase 3)
+- Voiceover: a human reviews the take only after the verify retries run out, and never in `pnpm eval`. Escalation policy, review command and eval mode: [ADR 0009](adr/0009-human-review-after-verify-cap.md).
+- Other points: TODO (Phase 3)
 
 ## Observability
 TODO (Phase 3)
