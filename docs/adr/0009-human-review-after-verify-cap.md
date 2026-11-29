@@ -1,5 +1,5 @@
 # 0009 — Human review of the voiceover only after the verify retries run out
-Status: Proposed
+Status: Accepted
 Date: 2026-11-29
 ## Context
 `verify_audio` runs STT on each TTS take and compares the normalised transcript with the line ([ADR 0007](0007-voiceover-separate-tts.md)). A mismatch regenerates the audio, up to N tries. STT can mishear a correct take (numbers, names, odd punctuation), so a correct line can fail every try. Then the run fails, and the TTS money is wasted.
