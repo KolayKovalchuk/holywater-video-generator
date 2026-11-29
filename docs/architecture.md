@@ -53,6 +53,8 @@ Resume rule:
 Audio: requests set audio off where the model allows it. Why the video's audio is never used, and where it is dropped: [ADR 0007](adr/0007-voiceover-separate-tts.md).
 
 Cost and latency are recorded in `generation_jobs`, one row per attempt, so totals per shot and per run are queries.
+### `assemble` — FFmpeg
+Where FFmpeg comes from, how media is probed, the start check and the re-encode rule: [ADR 0012](adr/0012-assembly-ffmpeg-cli.md). `assemble`, `qc_video` and `qc_final` call FFmpeg and the probe only through the `media` module, never through a child process or node-av of their own.
 
 ## Run folder
 `runs/<runId>/` holds the run's media files. Layout: TODO (Phase 3).
