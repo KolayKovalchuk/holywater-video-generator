@@ -1,32 +1,53 @@
 # Architecture
 
+This file describes how the pipeline is built now: the stages and their schemas, the run folder, state and storage, the error policy and the diagram. It changes whenever the design changes. The reasons behind each choice are in the ADRs in [`adr/`](adr/).
+
+Rules for editing it:
+- One home per fact. Why a choice was made, its alternatives, prices and model limits belong in its ADR: link the ADR, don't restate its decision. Shortcuts belong in [cut corners](cut-corners.md), AI mistakes in [the AI log](ai-log.md).
+- Before writing a fact here, check whether another doc already holds it.
+- Each piece of state has one store. Name that store here, and don't describe a second copy of the same data.
+- No list of ADRs here. Every ADR is linked from the section it affects instead.
+- Accepted ADRs are never edited, except their Status line. If one is now wrong, write a new ADR that says "Supersedes NNNN" (or "Supersedes the <part> of NNNN; the rest stands"). Set the old ADR's Status to "Superseded by MMMM" (or "Partly superseded by MMMM"). Then point this file's links at the new ADR.
+
 ## Overview
-TODO (Phase 3)
+TODO (Phase 3): the pipeline diagram (stages, stores, external providers).
 
 ## Orchestration
 The pipeline is one Mastra workflow with one step per stage. Each step has typed (zod) input and output schemas.
 Regenerate loops use `.dountil()`. Shots run via `.foreach()`, each as a nested per-shot workflow with its own regenerate loop.
-An interrupted run resumes via `run.restart()`. See [ADR 0004](adr/0004-orchestrator-mastra.md).
+Crash-resume, state store and known Mastra risks: [ADR 0004](adr/0004-orchestrator-mastra.md).
 
 ## Stages
-TODO (Phase 3)
+TODO (Phase 3): one subsection per stage, with its input and output schema.
+
+### `video` — Video provider
+fal client, per-model mappers and config selection: [ADR 0005](adr/0005-video-provider-fal.md). Which models are used for dev and final runs: [ADR 0006](adr/0006-video-models.md). The stage calls fal only through `VideoProvider`, never the fal client directly.
+
+`VideoProvider` has three operations: submit a shot, which returns the fal `request_id`; get the status of a `request_id`; and get the result of a finished `request_id`. A result carries the video URL, the real duration, width and height, a cost estimate and the latency.
+
+Resume rule:
+- The `request_id` is written to a `generation_jobs` row immediately after submit, before polling starts.
+- On resume, a shot with a `request_id` and no downloaded file is polled and fetched by that `request_id`. It is never resubmitted.
+- A shot is resubmitted only if fal reports the job failed or expired.
+
+Audio: requests set audio off where the model allows it. Why the video's audio is never used, and where it is dropped: [ADR 0006](adr/0006-video-models.md).
+
+Cost and latency are recorded in `generation_jobs`, one row per attempt, so totals per shot and per run are queries.
+
+## Run folder
+`runs/<runId>/` holds the run's media files. Layout: TODO (Phase 3).
 
 ## State and storage
 - Workflow snapshots: a libSQL file. Path: TODO(Mykola) (suggested `runs/mastra.db`).
-- Media artifacts: the filesystem, under `runs/<runId>/`.
-- `generation_jobs` table: in the same libSQL file. Schema: TODO (Phase 3).
+- Media artifacts: files in the [run folder](#run-folder).
+- `generation_jobs` table: in the same libSQL file. The source of truth for every paid call (video, TTS, STT): one row per attempt with `request_id`, status, cost and latency. Resume reads only this table and the Mastra snapshots. Schema: TODO (Phase 3).
+- Run summary: none is written to disk. A `pnpm report <runId>` command that prints one from the database can be added later if needed.
 
 ## Error policy
-TODO (Phase 3)
+TODO (Phase 3): a table of failure, action and retry limit per stage.
 
 ## Human-in-the-loop
 TODO (Phase 3)
 
 ## Observability
 TODO (Phase 3)
-
-## Decisions (ADRs)
-- [0001](adr/0001-spoken-line-marked-by-quotes.md) — The spoken line is the quoted text, else the whole input.
-- [0002](adr/0002-voiceover-no-lip-sync.md) — Voiceover narrator, no on-screen speaker.
-- [0003](adr/0003-english-only.md) — English-only lines.
-- [0004](adr/0004-orchestrator-mastra.md) — Mastra workflows as the orchestrator, libSQL for workflow state.
