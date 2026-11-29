@@ -14,7 +14,7 @@ Crash-resume: `run.restart()` resumes from the last active step, and the interru
 ## Alternatives
 - LangGraph.js: equal on crash-resume, stronger built-in retry/timeout and partial-failure handling. Rejected for TS-first fit and developer experience. Full comparison: research doc `research-mastra-crash-resume.md` (not in the repo).
 - Plain TS runner: simplest. Rejected because resume, retries and human-in-the-loop would be hand-built, and it doesn't show the target stack.
-- Temporal / Inngest directly: production-grade, too heavy for the PoC. The Inngest engine for Mastra does not support `restart()` (TODO(Mykola): confirm source).
+- Temporal / Inngest directly: production-grade, too heavy for the PoC. The Inngest engine for Mastra does not support `restart()` (source unconfirmed: confirm it only if Inngest becomes the choice).
 - Postgres for state: the production choice, deferred. See [cut corners](../cut-corners.md).
 ## Consequences
 - Easier: per-step zod input/output schemas map 1:1 to stage artifacts; built-in tracing and scorers for Part 3 metrics; suspend/resume for the production human-in-the-loop.
