@@ -1,0 +1,139 @@
+# CLAUDE.md
+
+A proof-of-concept video generator. It takes a 1–3 sentence idea and makes one 8–30 s vertical (9:16) video of 1–2 shots, in which a line from the idea is spoken word for word. It runs with one command after a clean clone. The PoC is a solo take-home test task with a ~19 h build budget and a $20–30 development budget for paid generations. Size every risk, cost and abstraction to that, not to a production rollout.
+
+## Where things are written down
+
+| File | Holds |
+| --- | --- |
+| [docs/architecture.md](docs/architecture.md) | How the pipeline is built now: stages, schemas, stores, error policy. Changes with the design. |
+| [docs/adr/](docs/adr/) | Why each choice was made, its alternatives, prices and model limits. |
+| [docs/cut-corners.md](docs/cut-corners.md) | Deliberate shortcuts and their full versions. |
+| [docs/ai-log.md](docs/ai-log.md) | Where AI help was wrong and what was changed. |
+
+Before writing code for a stage, read its section in `architecture.md` and the ADRs it links. If code and docs disagree, stop and ask. Don't silently follow either one.
+
+## Rules for editing docs
+
+- One home per fact. Link the doc that holds a fact instead of restating it. Check before adding a fact that no other doc already holds it. This file follows the same rule: it lists the rules code must keep, and the reasons stay in the ADRs.
+- Accepted ADRs are never edited, except their Status line. To change a decision, write a new ADR with "Supersedes NNNN" (or "Supersedes the <part> of NNNN; the rest stands"), set the old one to "Superseded by MMMM" (or "Partly superseded by MMMM"), and repoint the links in `architecture.md`.
+- ADR format: `# NNNN — <decision>`, then `Status`, `Date`, and `## Context`, `## Decision`, `## Alternatives`, `## Consequences`. The last consequence is a `Full Version:` line. A choice that is hard to undo or that shapes the code gets an ADR.
+- `architecture.md` has no list of ADRs. Each ADR is linked from the section it affects.
+- Cut corners: a row has either an ADR link or its Why and Full version, never both. Rows are grouped by topic and sorted by impact, then effort, largest first.
+- AI log: numbered entries, newest last, in the form **what happened → how it was found → what I did**.
+- No references to anything outside the repo: no plan phases, task-spec IDs or "doc not in the repo". Say what is checked or done, not which plan step does it.
+- Risks are framed for a solo test task. A production-only concern gets at most one short clause or the `Full Version:` line, never a risk with mitigations.
+- Plain, short sentences. Prices are marked as list-price estimates. The real cost is what `generation_jobs` records.
+
+## Pipeline
+
+One Mastra workflow, one step per stage, each step with zod input and output schemas ([ADR 0004](docs/adr/0004-orchestrator-mastra.md)). The stages are listed here in the order `architecture.md` gives them:
+
+| Stage | Does | Key ADRs |
+| --- | --- | --- |
+| `script` | LLM writes the visual prompt for each shot, with one shared description of character and setting | [0011](docs/adr/0011-llm-claude-haiku-5-5.md) |
+| `tts` | Narrator voiceover of the exact line | [0007](docs/adr/0007-voiceover-separate-tts.md), [0008](docs/adr/0008-tts-minimax-speech-02-hd.md) |
+| `verify_audio` | STT on the take, normalised transcript must match the line exactly; regenerate audio up to N tries, then human review | [0009](docs/adr/0009-human-review-after-verify-cap.md), [0010](docs/adr/0010-stt-elevenlabs-scribe.md) |
+| `video` | Text-to-video per shot, nested per-shot workflow via `.foreach()` | [0005](docs/adr/0005-video-provider-fal.md), [0006](docs/adr/0006-video-models.md) |
+| `qc_video` | Probe each shot: length, 9:16, streams | [0012](docs/adr/0012-assembly-ffmpeg-cli.md) |
+| `assemble` | Re-encode and join shots, replace audio with the verified take, burn in subtitles | [0012](docs/adr/0012-assembly-ffmpeg-cli.md), [0013](docs/adr/0013-final-probe-check-and-subtitles.md) |
+| `qc_final` | Probe the final file only | [0013](docs/adr/0013-final-probe-check-and-subtitles.md) |
+
+Fixed facts the stages depend on:
+- The line is the text in double quotes, else the whole input, found by one regex ([ADR 0001](docs/adr/0001-spoken-line-marked-by-quotes.md)). English only ([ADR 0003](docs/adr/0003-english-only.md)).
+- The verified voiceover's length sets the video's length: the shots cover it, and the total is at least 8 s. A voiceover over 30 s fails the run before any video is generated.
+- A clip is at most 15 s, so a video over 15 s needs 2 shots.
+- A run ends in one of three states: done, failed, or suspended for review.
+
+## Rules code must keep
+
+The word-for-word guarantee:
+- No LLM picks or rewrites the line.
+- `script` replaces the line with `[LINE]` before the LLM call and fails the attempt if the output contains the line's text.
+- Video prompts never contain the line and ask for no dialogue. Video requests turn audio off where the model allows it, and `assemble` always drops the video's own audio, so the voiceover is the only audio input.
+- The STT request never contains the line: no prompt, context or keyword list. Language is set to English, audio-event tags are off, and the normaliser drops any non-word token.
+- Subtitle text comes from the input line, never the transcript. Timing comes from the verified take's STT word timings, matched with the same word diff `verify_audio` uses.
+- A take approved by a human is labelled "human-verified", never "STT-verified".
+
+Providers and paid calls:
+- Stages call models only through `LlmProvider`, `TtsProvider`, `SttProvider` and `VideoProvider`. Never call the fal client, a vendor SDK or a Mastra agent from a stage.
+- Each model has its own input mapper (and, for STT, output mapper). Provider options live in the mapper, not the stage.
+- Model IDs, voice settings and STT settings are config, not code.
+- For queued fal jobs, write the `request_id` to `generation_jobs` right after submit and before polling. On resume, poll and fetch by that `request_id`. Resubmit only if fal reports the job failed or expired.
+- Paid calls go through one `generateOnce` wrapper (timeouts, backoff, job-id persistence, idempotency key).
+
+State:
+- `generation_jobs`, in the same libSQL file as the Mastra snapshots, is the only store for job state, cost and latency: one row per attempt, LLM calls included. Don't add a second copy, such as a `manifest.json` or a run summary file.
+- Resume reads only `generation_jobs` and the Mastra snapshots.
+- Media files live in `runs/<runId>/`.
+
+Workflow:
+- Regenerate loops use `.dountil()`. A per-shot workflow throws only after its own tries run out, because a throwing step fails a whole `.parallel()` block.
+- No long synchronous CPU work in a step, or the run lease can be lost. FFmpeg runs as a child process.
+
+Media:
+- FFmpeg and probing are called only through the `media` module. The probe result is mapped to our own zod schema.
+- Clips are always re-encoded, never stream-copied.
+- `qc_final` makes no paid call and regenerates nothing. A failed check fails the run with a report. Duration tolerance is config.
+
+Human review:
+- A human reviews the voiceover only after the verify cap. Below the cap the loop is fully automatic.
+- `pnpm eval` never suspends: it always runs as `--no-review`.
+
+## Stack
+
+- TypeScript, pnpm 10, Node 22.18+ (needed by node-av's native add-on).
+- `@mastra/core` 1.86.0 and `@mastra/libsql` (SQLite file) for workflow state ([ADR 0004](docs/adr/0004-orchestrator-mastra.md)).
+- `@fal-ai/client` queue API for video, TTS and STT ([ADR 0005](docs/adr/0005-video-provider-fal.md)).
+- LLM through Mastra's model router ([ADR 0011](docs/adr/0011-llm-claude-haiku-5-5.md)).
+- node-av 7.1.0 (FFmpeg 8.1.3) for FFmpeg and probing. `node-av` goes in pnpm's build-script allowlist ([ADR 0012](docs/adr/0012-assembly-ffmpeg-cli.md)).
+- zod for every stage schema and the probe result.
+
+Models, with the fallback after the slash. Model IDs, prices and limits are in each ADR:
+- LLM: Claude Haiku 5.5 / Gemini 3.8 Flash; Claude Sonnet 5.5 is the upgrade ([ADR 0011](docs/adr/0011-llm-claude-haiku-5-5.md)).
+- Video: Gemini Omni Flash 1.2, 360p for dev and evals, 1080p for the final videos / Seedance 2.0 ([ADR 0006](docs/adr/0006-video-models.md)).
+- TTS: MiniMax Speech-02 HD / Eleven Multilingual v2 ([ADR 0008](docs/adr/0008-tts-minimax-speech-02-hd.md)).
+- STT: ElevenLabs Scribe / Whisper large-v3 ([ADR 0010](docs/adr/0010-stt-elevenlabs-scribe.md)).
+
+Config named in the docs: `LLM_MODEL`, `VIDEO_MODEL`, `FFMPEG_PATH`, `ANTHROPIC_API_KEY`, plus the fal key.
+
+## Commands
+
+The planned CLI (not built yet):
+- `pnpm generate` — one run, from idea to video file. `--no-review` fails at the verify cap instead of suspending. `--no-subtitles` turns off burn-in.
+- `pnpm review <runId>` — shows the word diff and the take's path, then resumes with `approve`, `regenerate` or `fail` and an optional note.
+- `pnpm resume <runId>` — restarts an interrupted run. It waits up to ~15 s for the run lease to expire, and explains why.
+- `pnpm eval` — runs the eval set (6–8 ideas) unattended.
+- `pnpm smoke` — offline check: FFmpeg runs and has the `subtitles` filter, makes test media, runs `assemble` and `qc_final`, burns a test subtitle and checks the mux. CI runs it with no FFmpeg setup step.
+
+`pnpm generate` and `pnpm smoke` check at start that the FFmpeg binary runs and has the `subtitles` filter.
+
+## Tests
+
+- Unit tests mock the provider interfaces, with no network. Each model gets one mock next to its mapper.
+- A test kills a run mid-step and resumes it. Write it before building any stage on the workflow.
+- Tests assert that the line never reaches the LLM or a video prompt, and never appears in the STT request.
+- Normaliser cases: digits against words ("25" and "twenty-five"), casing, punctuation, names.
+- An acceptance check runs TTS on a test line with one word removed or swapped and checks it against the original. Any pass blocks the STT choice. The STT fallback is tested the same way.
+
+## Open decisions
+
+These are not decided yet. Ask before choosing one, and record the answer in `architecture.md`, or in an ADR if it is hard to undo:
+- N, the verify retry cap, and the CLI exit code for "suspended".
+- The libSQL file path (suggested `runs/mastra.db`).
+- The `generation_jobs` schema and the run folder layout.
+- The error-policy table, the pipeline diagram, observability, and any human-in-the-loop points besides the voiceover.
+
+## Mastra API reference
+
+Mastra changes its API fast. Use only the docs that ship with the installed package as the API reference:
+
+- `node_modules/@mastra/core/dist/docs/`
+- for other Mastra packages, such as `@mastra/libsql`: `node_modules/@mastra/<package>/dist/docs/`, if the package ships them
+
+Don't write Mastra code from memory, old examples, blog posts or the latest online docs. If another source (a skill, an MCP docs server, a web page) disagrees with the installed docs, the installed docs win. If the installed docs don't cover something, say so instead of guessing.
+
+## Git
+
+- Work on `develop`. Pull requests go to `master`.
+- Commit messages use a type prefix, for example `docs: ...` or `feat: ...`.
