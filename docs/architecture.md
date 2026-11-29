@@ -56,6 +56,8 @@ Cost and latency are recorded in `generation_jobs`, one row per attempt, so tota
 ### `assemble` — FFmpeg
 Where FFmpeg comes from, how media is probed, the start check and the re-encode rule: [ADR 0012](adr/0012-assembly-ffmpeg-cli.md). `assemble`, `qc_video` and `qc_final` call FFmpeg and the probe only through the `media` module, never through a child process or node-av of their own.
 
+What `qc_final` checks, and subtitles on by default: [ADR 0013](adr/0013-final-probe-check-and-subtitles.md).
+
 ## Run folder
 `runs/<runId>/` holds the run's media files. Layout: TODO.
 
