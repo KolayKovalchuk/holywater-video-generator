@@ -9,6 +9,7 @@ Each shortcut narrows the PoC on purpose. A shortcut that is hard to undo or tha
 | D2 | Spoken line is the quoted text, else the whole input | | | [0001](adr/0001-spoken-line-marked-by-quotes.md) |
 | D3 | Separate TTS voiceover, no on-screen speaker | | | [0007](adr/0007-voiceover-separate-tts.md) |
 | D6 | English only | | | [0003](adr/0003-english-only.md) |
+| – | One preset narrator voice, emotion fixed in config | | | [0008](adr/0008-tts-minimax-speech-02-hd.md) |
 | – | libSQL (SQLite file) instead of Postgres for workflow state | | | [0004](adr/0004-orchestrator-mastra.md) |
 | – | Small eval set (6–8 ideas) | Cost and time | A versioned set of 50+ ideas, regression runs in CI, a human rating panel | |
 | – | Cost and latency in logs and the `generation_jobs` table only | No time for dashboards | Tracing (e.g. OpenTelemetry or an LLM tracing tool) with dashboards and alerts | |

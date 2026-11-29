@@ -20,6 +20,12 @@ Crash-resume, state store and known Mastra risks: [ADR 0004](adr/0004-orchestrat
 ## Stages
 TODO (Phase 3): one subsection per stage, with its input and output schema.
 
+### `tts` — Voiceover provider
+Why the line is a separate voiceover, and how its length sets the video length: [ADR 0007](adr/0007-voiceover-separate-tts.md). Model, fallback and voice settings: [ADR 0008](adr/0008-tts-minimax-speech-02-hd.md). The stage calls fal only through `TtsProvider`, never the fal client directly.
+
+`TtsProvider` has the same three operations as `VideoProvider`: submit a line with the voice settings, get status and get result. A result carries the audio URL, the real duration, a cost estimate and the latency. Each model has its own input mapper.
+
+Resume follows the same rule as [`video`](#video--video-provider): the `request_id` goes into `generation_jobs` before polling, and a job with a `request_id` is never resubmitted.
 ### `video` — Video provider
 fal client, per-model mappers and config selection: [ADR 0005](adr/0005-video-provider-fal.md). Which models are used for dev and final runs: [ADR 0006](adr/0006-video-models.md). The stage calls fal only through `VideoProvider`, never the fal client directly.
 
@@ -30,7 +36,7 @@ Resume rule:
 - On resume, a shot with a `request_id` and no downloaded file is polled and fetched by that `request_id`. It is never resubmitted.
 - A shot is resubmitted only if fal reports the job failed or expired.
 
-Audio: requests set audio off where the model allows it. Why the video's audio is never used, and where it is dropped: [ADR 0006](adr/0006-video-models.md).
+Audio: requests set audio off where the model allows it. Why the video's audio is never used, and where it is dropped: [ADR 0007](adr/0007-voiceover-separate-tts.md).
 
 Cost and latency are recorded in `generation_jobs`, one row per attempt, so totals per shot and per run are queries.
 
