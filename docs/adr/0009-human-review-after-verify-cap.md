@@ -28,7 +28,7 @@ A human reviews the voiceover only when the automatic loop has used up its N tri
 - Easier: the share of escalations a human approves is a measured STT false-failure rate. It goes in the eval report and shows whether the normaliser needs work.
 - Easier: the Part 2 human-in-the-loop answer is working code, not a plan.
 - Harder: a run has a third end state, "suspended, needs review", next to "done" and "failed". The CLI, the exit codes and the README must cover it.
-- Harder: about 1 h more in T04 (suspend and resume wiring, the `review` command, a test of the resume path).
+- Harder: about 1 h more build work (suspend and resume wiring, the `review` command, a test of the resume path).
 - Risk: the human approves a take that really drops a word. Mitigation: `review` shows the word diff next to the audio path, and the decision is labelled "human-verified" in the report.
 - Open: the value of N, and the CLI exit code for "suspended".
 - Full Version: a review queue (web UI) with audio playback, the same pattern before expensive video generation (approving the script) and after the video retry cap.

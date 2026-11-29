@@ -30,5 +30,5 @@ The price is an estimate: about $0.10 per 1,000 characters (fal list price, to v
 - Easier: one vendor, key and client for both video and audio.
 - Easier: stable output keeps STT retries rare, and one voice runs across the cut.
 - Harder: less control over the delivery than Eleven v3's audio tags. The `emotion` parameter is a single setting per line.
-- Risk: arena rankings are for general English speech, not dramatic lines. Mitigation: in the Phase 2 spike, run 3 real lines through 02 HD and Eleven v3, 3 takes each, through the STT check. Compare failure counts and listen to them side by side.
+- Risk: arena rankings are for general English speech, not dramatic lines. Mitigation: the eval report counts TTS attempts per line. If 02 HD fails the check often or sounds flat, switch to Eleven Multilingual v2 or Speech-2.6 HD in config.
 - Full Version: the LLM picks the emotion (or v3 audio tags) per line, and there is a voice per character. See [cut corners](../cut-corners.md).

@@ -27,5 +27,5 @@ All prices are estimates: they are fal's list prices (Nov 2026), and the totals 
 - Harder: clips max out at 15 s, so a video over 15 s needs 2 shots.
 - Harder: the fallback costs more than twice as much per second.
 - Risk: version 1.2 is new, so its API and prices may still change. Mitigation: switch to Seedance in config.
-- Risk: fal's docs list 9:16, but it is untested. Mitigation: in the Phase 2 spike, run the same 3 prompts at 9:16 on Gemini and Seedance and compare.
+- Risk: fal's docs list 9:16, but it is untested. Mitigation: `qc_video` checks 9:16 on every shot, so the first paid run shows it. If it fails, switch to Seedance in config.
 - Full Version: automatic fallback to Seedance after repeated failures.

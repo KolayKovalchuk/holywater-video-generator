@@ -17,7 +17,7 @@ Claude Haiku 5.5 (`anthropic/claude-haiku-5-5` in Mastra's model router), called
 - The `script` stage replaces the quoted line in the idea with a placeholder (`[LINE]`) before the call, and fails if the output contains the line's text. The line never reaches the LLM, so it cannot be rewritten into a prompt.
 
 Why Haiku 5.5:
-- The task is small and bounded by a schema, so the smallest current Claude model should be enough. The Phase 2 spike checks this (Risks below).
+- The task is small and bounded by a schema, so the smallest current Claude model should be enough. The eval comparison checks this (Risks below).
 - It supports structured outputs, and it is the cheapest current Claude model: $0.10 / $1M input tokens, $0.50 / $1M output tokens. That is about $0.001 per run (an estimate, assuming about 1.5k input and 1.6k output tokens).
 - One vendor and SDK I already use. Moving up to Sonnet 5.5 is a one-line config change.
 
@@ -26,7 +26,7 @@ Fallback, if Anthropic is down: Gemini 3.8 Flash (`google/gemini-3.8-flash`), fr
 
 All prices are list prices (Nov 2026). The real cost is recorded in `generation_jobs`.
 ## Alternatives
-- Claude Opus 5.5 or Gemini 4 Argon: the top two on LMArena's creative-writing board (1520 and 1517, Nov 2026), about $0.04 per run. Rejected: about 40× the price for a small, schema-bound task. The spike measures whether a bigger model is needed.
+- Claude Opus 5.5 or Gemini 4 Argon: the top two on LMArena's creative-writing board (1520 and 1517, Nov 2026), about $0.04 per run. Rejected: about 40× the price for a small, schema-bound task. The eval comparison measures whether a bigger model is needed.
 - Claude Sonnet 5.5 as the main model: kept as the upgrade.
 - An LLM through fal (`openrouter/router`), to stay with one vendor as in ADRs 0005, 0008 and 0010: rejected. Its docs list no schema parameter, so structured output would not be enforced. The call is synchronous and costs cents, so there is no `request_id` worth persisting for resume.
 - Calling a Mastra agent directly inside the step, with no interface of our own: rejected. Tests would have to mock Mastra internals, and provider options and cost recording would spread into the stage.
@@ -35,6 +35,6 @@ All prices are list prices (Nov 2026). The real cost is recorded in `generation_
 - Easier: the model is swapped in config, and tests mock `LlmProvider` with no network.
 - Easier: the line cannot leak into the video prompts, by construction, and a test checks it.
 - Harder: a second vendor and API key (`ANTHROPIC_API_KEY`) next to fal.
-- Risk: Haiku's shot prompts are weaker than a bigger model's. Mitigation: in the Phase 2 spike, run 3 test ideas through Haiku 5.5 and Sonnet 5.5 and compare JSON valid on the first try, no line in the output, and which prompts read better. If Sonnet is clearly better, switch in config. This is also the Part 3 version comparison.
+- Risk: Haiku's shot prompts are weaker than a bigger model's. Mitigation: run the eval ideas through Haiku 5.5 and Sonnet 5.5 and compare JSON valid on the first try, no line in the output, and which prompts read better. If Sonnet is clearly better, switch in config. This is also the Part 3 version comparison.
 - Risk: Haiku 5.5 has no server-side fallback when it refuses a request. Mitigation: a refusal fails the schema check, the stage retries, then the run fails with the reason.
 - Full Version: the model per stage chosen from eval results, and automatic fallback to another vendor after repeated failures.

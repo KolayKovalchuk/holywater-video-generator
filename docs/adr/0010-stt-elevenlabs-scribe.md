@@ -30,6 +30,6 @@ Fallback: Whisper large-v3 on fal (`fal-ai/whisper`), the well-known baseline. S
 - Easier: the subtitle timings come from the same call as the check.
 - Easier: the STT model can be swapped behind `SttProvider` without touching `verify_audio`.
 - Harder: Scribe returns numbers and punctuation in its own style, so the normaliser must handle digits against words ("25" against "twenty-five"), casing and punctuation.
-- Risk: false passes, which no later stage catches. Mitigation: in the Phase 2 spike, run TTS of each test line with one word removed or swapped and check it against the original line. Any pass is a blocker for this choice, and the fallback is tested the same way.
-- Risk: false failures on numbers and names. Mitigation: the same spike runs correct takes of lines with numbers, names and odd punctuation, and the normaliser is fixed until they pass. What is left goes to human review (ADR 0009).
+- Risk: false passes, which no later stage catches. Mitigation: an acceptance check runs TTS of a test line with one word removed or swapped and checks it against the original line. Any pass is a blocker for this choice, and the fallback is tested the same way.
+- Risk: false failures on numbers and names. Mitigation: the same check runs correct takes of lines with numbers, names and odd punctuation, and the normaliser is fixed until they pass. What is left goes to human review (ADR 0009).
 - Full Version: STT strictness set in config ([cut corners](../cut-corners.md)), and a second STT model in agreement mode on takes the first one rejects.

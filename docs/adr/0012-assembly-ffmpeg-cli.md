@@ -24,5 +24,5 @@ FFmpeg comes from npm through node-av (pin version 7.1.0, FFmpeg 8.1.3). This is
 - Easier: nothing to install beyond `pnpm install`, on macOS, Linux and Windows. Assembly is free, offline and deterministic.
 - Harder: a 63 MB binary per platform in `node_modules`, and a native add-on that needs Node 22.18+.
 - Risk: one maintainer. Mitigation: `FFMPEG_PATH` switches to a system FFmpeg, and only the `media` module changes.
-- Risk: libass is in the build flags (`--enable-libass`), but burn-in is untested. Mitigation: the Phase 2 spike burns a test subtitle. If it fails, use a system FFmpeg through `FFMPEG_PATH`.
+- Risk: libass is in the build flags (`--enable-libass`), but burn-in is untested. Mitigation: `pnpm smoke` burns a test subtitle. If it fails, use a system FFmpeg through `FFMPEG_PATH`.
 - Full Version: FFmpeg and ffprobe installed in the worker's container image at a pinned version, with OS security updates and no native add-on in the app. node-av is dropped. Only the `media` module changes: the binary path and the probe, which moves to ffprobe's JSON output.

@@ -10,7 +10,7 @@ Rules for editing it:
 - Accepted ADRs are never edited, except their Status line. If one is now wrong, write a new ADR that says "Supersedes NNNN" (or "Supersedes the <part> of NNNN; the rest stands"). Set the old ADR's Status to "Superseded by MMMM" (or "Partly superseded by MMMM"). Then point this file's links at the new ADR.
 
 ## Overview
-TODO (Phase 3): the pipeline diagram (stages, stores, external providers).
+TODO: the pipeline diagram (stages, stores, external providers).
 
 ## Orchestration
 The pipeline is one Mastra workflow with one step per stage. Each step has typed (zod) input and output schemas.
@@ -18,7 +18,7 @@ Regenerate loops use `.dountil()`. Shots run via `.foreach()`, each as a nested 
 Crash-resume, state store and known Mastra risks: [ADR 0004](adr/0004-orchestrator-mastra.md).
 
 ## Stages
-TODO (Phase 3): one subsection per stage, with its input and output schema.
+TODO: one subsection per stage, with its input and output schema.
 
 ### `script` — LLM provider
 Model, upgrade, fallback and why the line never reaches the LLM: [ADR 0011](adr/0011-llm-claude-haiku-5-5.md). The stage calls the LLM only through `LlmProvider`, never Mastra's agent or a vendor SDK directly.
@@ -57,20 +57,20 @@ Cost and latency are recorded in `generation_jobs`, one row per attempt, so tota
 Where FFmpeg comes from, how media is probed, the start check and the re-encode rule: [ADR 0012](adr/0012-assembly-ffmpeg-cli.md). `assemble`, `qc_video` and `qc_final` call FFmpeg and the probe only through the `media` module, never through a child process or node-av of their own.
 
 ## Run folder
-`runs/<runId>/` holds the run's media files. Layout: TODO (Phase 3).
+`runs/<runId>/` holds the run's media files. Layout: TODO.
 
 ## State and storage
 - Workflow snapshots: a libSQL file. Path: TODO(Mykola) (suggested `runs/mastra.db`).
 - Media artifacts: files in the [run folder](#run-folder).
-- `generation_jobs` table: in the same libSQL file. The source of truth for every paid call (LLM, video, TTS, STT): one row per attempt with `request_id` (none for LLM calls, which are synchronous), status, cost and latency. Resume reads only this table and the Mastra snapshots. Schema: TODO (Phase 3).
+- `generation_jobs` table: in the same libSQL file. The source of truth for every paid call (LLM, video, TTS, STT): one row per attempt with `request_id` (none for LLM calls, which are synchronous), status, cost and latency. Resume reads only this table and the Mastra snapshots. Schema: TODO.
 - Run summary: none is written to disk. A `pnpm report <runId>` command that prints one from the database can be added later if needed.
 
 ## Error policy
-TODO (Phase 3): a table of failure, action and retry limit per stage.
+TODO: a table of failure, action and retry limit per stage.
 
 ## Human-in-the-loop
 - Voiceover: a human reviews the take only after the verify retries run out, and never in `pnpm eval`. Escalation policy, review command and eval mode: [ADR 0009](adr/0009-human-review-after-verify-cap.md).
-- Other points: TODO (Phase 3)
+- Other points: TODO
 
 ## Observability
-TODO (Phase 3)
+TODO
