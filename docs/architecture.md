@@ -20,6 +20,14 @@ Crash-resume, state store and known Mastra risks: [ADR 0004](adr/0004-orchestrat
 ## Stages
 TODO (Phase 3): one subsection per stage, with its input and output schema.
 
+### `script` — LLM provider
+Model, upgrade, fallback and why the line never reaches the LLM: [ADR 0011](adr/0011-llm-claude-haiku-5-5.md). The stage calls the LLM only through `LlmProvider`, never Mastra's agent or a vendor SDK directly.
+
+`LlmProvider` has one operation: generate an object from a zod schema, a system prompt and a user prompt. A result carries the parsed object, the model string, input and output tokens, a cost estimate and the latency. The model string comes from config (`LLM_MODEL`). Each provider has its own options mapper for settings such as effort or the structured-output mode, so the stage never sees provider options.
+
+Before the call, the stage replaces the quoted line in the idea with `[LINE]`. After it, the stage fails the attempt if the output contains the line's text. A schema failure is retried with the validation error as feedback, then the run fails.
+
+The call is synchronous and has no `request_id`. Each attempt is still one row in `generation_jobs`, for cost and latency. On resume, a finished `script` step is not re-run, because its output is in the Mastra snapshot; an interrupted one is re-run, which costs cents.
 ### `tts` — Voiceover provider
 Why the line is a separate voiceover, and how its length sets the video length: [ADR 0007](adr/0007-voiceover-separate-tts.md). Model, fallback and voice settings: [ADR 0008](adr/0008-tts-minimax-speech-02-hd.md). The stage calls fal only through `TtsProvider`, never the fal client directly.
 
@@ -52,7 +60,7 @@ Cost and latency are recorded in `generation_jobs`, one row per attempt, so tota
 ## State and storage
 - Workflow snapshots: a libSQL file. Path: TODO(Mykola) (suggested `runs/mastra.db`).
 - Media artifacts: files in the [run folder](#run-folder).
-- `generation_jobs` table: in the same libSQL file. The source of truth for every paid call (video, TTS, STT): one row per attempt with `request_id`, status, cost and latency. Resume reads only this table and the Mastra snapshots. Schema: TODO (Phase 3).
+- `generation_jobs` table: in the same libSQL file. The source of truth for every paid call (LLM, video, TTS, STT): one row per attempt with `request_id` (none for LLM calls, which are synchronous), status, cost and latency. Resume reads only this table and the Mastra snapshots. Schema: TODO (Phase 3).
 - Run summary: none is written to disk. A `pnpm report <runId>` command that prints one from the database can be added later if needed.
 
 ## Error policy
