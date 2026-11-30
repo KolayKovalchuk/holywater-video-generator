@@ -2,10 +2,25 @@
   "name": "holywater-video-generator",
   "version": "0.1.0",
   "private": true,
+  "description": "Idea to an 8-30 s vertical video with the line spoken word for word (test task PoC)",
   "type": "module",
   "packageManager": "pnpm@10.34.9",
   "engines": {
     "node": ">=22.18"
+  },
+  "scripts": {
+    "generate": "node --disable-warning=ExperimentalWarning src/cli/generate.ts",
+    "resume": "node --disable-warning=ExperimentalWarning src/cli/resume.ts",
+    "review": "node --disable-warning=ExperimentalWarning src/cli/review.ts",
+    "smoke": "node --disable-warning=ExperimentalWarning src/cli/smoke.ts",
+    "eval": "node --disable-warning=ExperimentalWarning src/cli/eval.ts",
+    "eval:compare": "node --disable-warning=ExperimentalWarning src/cli/eval-compare.ts",
+    "acceptance:stt": "node --disable-warning=ExperimentalWarning src/cli/stt-acceptance.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "vitest run",
+    "check": "tsc --noEmit -p . && biome check . && vitest run && node --disable-warning=ExperimentalWarning src/cli/smoke.ts"
   },
   "dependencies": {
     "@fal-ai/client": "^1.11.0",
@@ -17,6 +32,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.9",
     "@types/node": "^22.20.7",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
