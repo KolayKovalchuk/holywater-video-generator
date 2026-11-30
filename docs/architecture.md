@@ -198,7 +198,9 @@ Downloads go to a `.part` file first and are skipped when the file is already th
 | `ingest` | empty, over 1,000 characters, or over 3 sentences | fail fast; the CLI exits 2 before starting | 0 |
 | `parse_line` | empty line | fail | 0 |
 | `script` | schema failure, refusal, `[LINE]` or the line in the output | new attempt with the problem as feedback | 3 attempts, then fail |
-| `tts`, `verify_audio`, `video`, `verify_clip_audio` | 429 or no connection on a submit; network error, 429 or 5xx while polling or fetching | retry with exponential backoff in `generateOnce` | 3 retries |
+| `tts`, `verify_audio`, `video`, `verify_clip_audio` | 429 or no connection on a submit | retry with exponential backoff in `generateOnce` | 3 retries, then fail the run; the attempt is not used up |
+| `tts`, `verify_audio`, `video`, `verify_clip_audio` | network error, 429 or 5xx while polling | poll again 2 s later, on top of the fal client's own retries | 10 failed polls in a row; the next one fails the run, and the job row stays `submitted` for `pnpm resume` |
+| `tts`, `verify_audio`, `video`, `verify_clip_audio` | network error, 429 or 5xx while fetching the result | retry with exponential backoff in `generateOnce` | 3 retries, then the job counts as failed |
 | any paid call | wrong key, refused request, or no connection, before a job exists (a refused request: not at `verify_clip_audio`) | fail the run; the attempt is not used up | `pnpm resume` |
 | `tts`, `verify_audio`, `video` | the reply to a submit is lost | fail the run; the row is `unconfirmed` | `pnpm resume --retry` |
 | `tts` | fal reports the job failed or expired | counts as a failed try; the next take is made | within `VERIFY_MAX_TRIES` |
@@ -214,7 +216,7 @@ Downloads go to a `.part` file first and are skipped when the file is already th
 | `qc_final` | any check | fail with the check report, no regeneration | 0 |
 | start | missing key, unknown model, FFmpeg missing or without `subtitles` | exit 2 before the run starts | 0 |
 
-All limits are config values ([`.env.example`](../.env.example)). The fallback models are config switches, never automatic ([ADR 0006](adr/0006-video-models.md)).
+Attempt caps, lengths and timeouts are config values ([`.env.example`](../.env.example)). The fallback models are config switches, never automatic ([ADR 0006](adr/0006-video-models.md)).
 
 ## Human-in-the-loop
 - Voiceover: a human reviews the take only after the verify retries run out, and never in `pnpm eval`. Escalation policy, review command and eval mode: [ADR 0009](adr/0009-human-review-after-verify-cap.md).
