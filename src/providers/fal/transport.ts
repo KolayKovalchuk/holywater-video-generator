@@ -1,0 +1,64 @@
+import type { z } from 'zod';
+import type { JobState, QueuedProvider } from '../types.ts';
+
+/**
+ * The fal queue as three calls. The real transport wraps `@fal-ai/client`; the fake one runs the
+ * same flow offline with each model's mock, for tests, `pnpm smoke` and `--mock` runs.
+ */
+export type FalTransport = {
+  readonly kind: 'real' | 'fake';
+  submit(endpointId: string, input: Record<string, unknown>): Promise<string>;
+  status(endpointId: string, requestId: string): Promise<JobState>;
+  result(endpointId: string, requestId: string): Promise<unknown>;
+};
+
+export type MockContext = {
+  /** Folder where the mock writes the media it "generates". */
+  filesDir: string;
+  requestId: string;
+  /** 1-based count of jobs submitted to this endpoint, across processes. */
+  jobIndex: number;
+  /** For TTS mocks: change what is "spoken" on this job, to test the verbatim check. */
+  speechFault?: 'drop' | 'swap' | 'add' | undefined;
+  /** For video mocks: return a 16:9 clip, to test the qc_video regenerate loop. */
+  wrongAspect?: boolean;
+};
+
+/** Returns a raw output in the model's own format, as fal would. */
+export type MockResponder = (input: Record<string, unknown>, ctx: MockContext) => Promise<unknown>;
+
+/**
+ * One model on fal: its endpoint, its input mapper (our request → fal input), its output mapper
+ * (fal output → our result), its list price and its mock. Adding a model means adding one spec.
+ */
+export type FalModelSpec<Req, Res> = {
+  key: string;
+  endpointId: string;
+  /** The fal input schema, written from the model's OpenAPI schema. */
+  inputSchema: z.ZodType<Record<string, unknown>>;
+  toInput(req: Req): Record<string, unknown>;
+  /** The fal output schema, written from the model's OpenAPI schema. */
+  outputSchema: z.ZodType;
+  fromOutput(raw: unknown, req: Req): Res;
+  estimateCost(req: Req, res: Res): number | null;
+  mock: MockResponder;
+};
+
+export function falProvider<Req, Res>(
+  spec: FalModelSpec<Req, Res>,
+  transport: FalTransport,
+): QueuedProvider<Req, Res> {
+  const mapInput = (req: Req) => spec.inputSchema.parse(spec.toInput(req));
+  const fake = transport.kind === 'fake';
+  return {
+    // Mock jobs are recorded as `mock:<model>` at $0, so they never mix with paid jobs in totals or keys.
+    model: fake ? `mock:${spec.key}` : spec.key,
+    endpointId: spec.endpointId,
+    mapInput,
+    submit: (req) => transport.submit(spec.endpointId, mapInput(req)),
+    status: (requestId) => transport.status(spec.endpointId, requestId),
+    result: async (requestId, req) =>
+      spec.fromOutput(await transport.result(spec.endpointId, requestId), req),
+    estimateCost: (req, res) => (fake ? 0 : spec.estimateCost(req, res)),
+  };
+}

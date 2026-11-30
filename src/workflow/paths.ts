@@ -1,0 +1,17 @@
+import path from 'node:path';
+
+/**
+ * Run folder layout: runs/<runId>/ holds only media files.
+ *   audio/take-<n>.mp3          every TTS take
+ *   shots/shot-<k>-try-<n>.mp4  every video attempt, as downloaded
+ *   work/subtitles.ass          intermediate files for assembly
+ *   final.mp4                   the result
+ */
+export const runPaths = {
+  dir: (runsDir: string, runId: string) => path.join(runsDir, runId),
+  take: (runDir: string, attempt: number) => path.join(runDir, 'audio', `take-${attempt}.mp3`),
+  shot: (runDir: string, shotIndex: number, attempt: number) =>
+    path.join(runDir, 'shots', `shot-${shotIndex + 1}-try-${attempt}.mp4`),
+  subtitles: (runDir: string) => path.join(runDir, 'work', 'subtitles.ass'),
+  final: (runDir: string) => path.join(runDir, 'final.mp4'),
+};

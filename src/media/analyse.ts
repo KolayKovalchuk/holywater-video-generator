@@ -1,0 +1,79 @@
+import { runFfmpeg } from './ffmpeg.ts';
+
+/**
+ * Measurements used by `pnpm smoke` to check the mux and the subtitle burn-in on test media.
+ */
+
+/** Mean and max volume (dBFS) of the first audio track between start and start+duration. */
+export async function audioLevelsDb(
+  file: string,
+  startS: number,
+  durationS: number,
+): Promise<{ meanDb: number; maxDb: number }> {
+  const { stderr } = await runFfmpeg(
+    [
+      '-ss',
+      String(startS),
+      '-t',
+      String(durationS),
+      '-i',
+      file,
+      '-map',
+      '0:a:0',
+      '-af',
+      'volumedetect',
+      '-f',
+      'null',
+      '-',
+    ],
+    { timeoutMs: 60_000 },
+  );
+  const mean = /mean_volume:\s*(-?[\d.]+|-inf) dB/.exec(stderr)?.[1];
+  const max = /max_volume:\s*(-?[\d.]+|-inf) dB/.exec(stderr)?.[1];
+  const toNum = (v: string | undefined) => (v === undefined || v === '-inf' ? -Infinity : Number(v));
+  return { meanDb: toNum(mean), maxDb: toNum(max) };
+}
+
+/**
+ * Share of bright pixels (luma > 200) in one frame at `atS`, inside the band
+ * from `fromY` to `toY` (fractions of the height). A burned-in white subtitle raises it.
+ */
+export async function brightPixelShare(
+  file: string,
+  atS: number,
+  band: { fromY: number; toY: number } = { fromY: 0, toY: 1 },
+): Promise<number> {
+  const width = 270;
+  const height = 480;
+  const { stdout } = await runFfmpeg(
+    [
+      '-ss',
+      String(atS),
+      '-i',
+      file,
+      '-frames:v',
+      '1',
+      '-vf',
+      `scale=${width}:${height}`,
+      '-f',
+      'rawvideo',
+      '-pix_fmt',
+      'gray',
+      'pipe:1',
+    ],
+    { timeoutMs: 60_000 },
+  );
+  const y0 = Math.floor(band.fromY * height);
+  const y1 = Math.floor(band.toY * height);
+  let bright = 0;
+  let total = 0;
+  for (let y = y0; y < y1; y++) {
+    for (let x = 0; x < width; x++) {
+      const v = stdout[y * width + x];
+      if (v === undefined) continue;
+      total++;
+      if (v > 200) bright++;
+    }
+  }
+  return total === 0 ? 0 : bright / total;
+}

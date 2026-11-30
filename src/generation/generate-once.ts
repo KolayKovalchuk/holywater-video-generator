@@ -1,0 +1,271 @@
+import {
+  errorMessage,
+  GenerationFailedError,
+  GenerationTimeoutError,
+  TransientError,
+} from '../core/errors.ts';
+import { hashOf } from '../core/hash.ts';
+import type { Logger } from '../core/logger.ts';
+import { backoffMs, sleep } from '../core/time.ts';
+import type { JobRow, JobStage, JobsRepo, ProviderKind } from '../db/jobs.ts';
+import type { QueuedProvider } from '../providers/types.ts';
+
+/**
+ * generateOnce: the one wrapper every paid call goes through (ADR 0004, ADR 0005).
+ *
+ * - Idempotency key = hash(runId, stage, shot, attempt, model, mapped request). The same key
+ *   returns the stored result instead of paying again.
+ * - Queued jobs: the row is written before submit, the request_id right after it, and only then
+ *   does polling start. On resume, a row with a request_id is polled, never resubmitted.
+ * - A job the provider reports as failed or expired marks the row and throws GenerationFailedError;
+ *   the stage's own loop decides whether to try a new attempt.
+ * - Transient errors (network, 429, 5xx) are retried with exponential backoff.
+ * - A timeout throws GenerationTimeoutError and leaves the row `submitted`, so a resume re-polls it.
+ */
+
+export type JobIdentity = {
+  /** The top-level run ID. Nested workflows pass it in, because their own runId can change on recovery. */
+  runId: string;
+  stage: JobStage;
+  shotIndex: number | null;
+  attempt: number;
+  providerKind: ProviderKind;
+  model: string;
+};
+
+export type GenerateDeps = { jobs: JobsRepo; logger: Logger };
+
+export type GenerateOptions = {
+  timeoutMs: number;
+  pollIntervalMs: number;
+  /** `--reuse-generations`: take a finished job with the same content key from any earlier run. */
+  reuse: boolean;
+  maxTransientRetries?: number;
+  backoffBaseMs?: number;
+};
+
+export type Generated<R> = { result: R; job: JobRow; reused: boolean };
+
+export function jobKeys(id: JobIdentity, request: unknown): { idempotencyKey: string; contentKey: string } {
+  const content = {
+    stage: id.stage,
+    shotIndex: id.shotIndex,
+    attempt: id.attempt,
+    model: id.model,
+    request,
+  };
+  return { idempotencyKey: hashOf({ runId: id.runId, ...content }), contentKey: hashOf(content) };
+}
+
+function label(id: JobIdentity): string {
+  const shot = id.shotIndex === null ? '' : ` shot ${id.shotIndex + 1}`;
+  return `${id.stage}${shot} try ${id.attempt}`;
+}
+
+async function withTransientRetry<T>(
+  fn: () => Promise<T>,
+  opts: { retries: number; baseMs: number; logger: Logger; what: string },
+): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (error) {
+      if (!(error instanceof TransientError) || i >= opts.retries) throw error;
+      const wait = backoffMs(i, opts.baseMs, 30_000);
+      opts.logger.warn(`${opts.what}: transient error, retrying`, { in_ms: wait, error: error.message });
+      await sleep(wait);
+    }
+  }
+}
+
+async function reuseFromEarlierRun<R>(
+  deps: GenerateDeps,
+  id: JobIdentity,
+  request: unknown,
+  keys: { idempotencyKey: string; contentKey: string },
+): Promise<Generated<R> | undefined> {
+  const earlier = await deps.jobs.findReusable(keys.contentKey);
+  if (!earlier?.output_json) return undefined;
+  const job = await deps.jobs.insert({ ...id, ...keys, input: request }, 'done', {
+    request_id: earlier.request_id,
+    output_json: earlier.output_json,
+    cost_usd: 0,
+    latency_ms: 0,
+    reused_from: earlier.id,
+  });
+  deps.logger.info(`${label(id)}: reused a finished job from an earlier run`, { from: earlier.id });
+  return { result: JSON.parse(earlier.output_json) as R, job, reused: true };
+}
+
+export async function generateOnceQueued<Req, Res>(
+  deps: GenerateDeps,
+  id: JobIdentity,
+  provider: QueuedProvider<Req, Res>,
+  req: Req,
+  opts: GenerateOptions,
+): Promise<Generated<Res>> {
+  const request = provider.mapInput(req);
+  const keys = jobKeys(id, request);
+  const retries = opts.maxTransientRetries ?? 3;
+  const baseMs = opts.backoffBaseMs ?? 1_000;
+  const what = label(id);
+
+  let row = await deps.jobs.findByKey(keys.idempotencyKey);
+  if (row?.status === 'done' && row.output_json) {
+    return { result: JSON.parse(row.output_json) as Res, job: row, reused: false };
+  }
+  if (row?.status === 'failed' || row?.status === 'expired') {
+    throw new GenerationFailedError(
+      `${what} already ${row.status}: ${row.error ?? 'no reason'}`,
+      row.status === 'expired',
+    );
+  }
+  if (!row && opts.reuse) {
+    const reused = await reuseFromEarlierRun<Res>(deps, id, request, keys);
+    if (reused) return reused;
+  }
+
+  const started = Date.now();
+  let requestId = row?.request_id ?? null;
+
+  if (!row) {
+    row = await deps.jobs.insert({ ...id, ...keys, input: request }, 'submitting');
+  } else if (!requestId) {
+    deps.logger.warn(
+      `${what}: found a job that was being submitted when the process stopped; submitting again`,
+      {
+        job: row.id,
+      },
+    );
+  }
+
+  if (!requestId) {
+    try {
+      requestId = await withTransientRetry(() => provider.submit(req), {
+        retries,
+        baseMs,
+        logger: deps.logger,
+        what,
+      });
+    } catch (error) {
+      await deps.jobs.update(row.id, { status: 'failed', error: `submit: ${errorMessage(error)}` });
+      throw error;
+    }
+    await deps.jobs.update(row.id, { request_id: requestId, status: 'submitted' });
+    deps.logger.info(`${what}: submitted`, { model: id.model, request_id: requestId });
+  } else {
+    deps.logger.info(`${what}: polling a job submitted earlier`, { request_id: requestId });
+  }
+
+  const deadline = Date.now() + opts.timeoutMs;
+  let transientInARow = 0;
+  for (;;) {
+    let state: 'pending' | 'done';
+    try {
+      state = await provider.status(requestId);
+      transientInARow = 0;
+    } catch (error) {
+      if (error instanceof GenerationFailedError) {
+        await deps.jobs.update(row.id, {
+          status: error.expired ? 'expired' : 'failed',
+          error: error.message,
+          latency_ms: Date.now() - started,
+        });
+        throw error;
+      }
+      if (!(error instanceof TransientError) || transientInARow >= 10) throw error;
+      transientInARow++;
+      state = 'pending';
+    }
+    if (state === 'done') break;
+    if (Date.now() > deadline) {
+      throw new GenerationTimeoutError(
+        `${what}: no result after ${Math.round(opts.timeoutMs / 1000)} s (request_id ${requestId}); ` +
+          'the job may still finish, and `pnpm resume` polls it again',
+      );
+    }
+    await sleep(opts.pollIntervalMs);
+  }
+
+  let result: Res;
+  try {
+    result = await withTransientRetry(() => provider.result(requestId, req), {
+      retries,
+      baseMs,
+      logger: deps.logger,
+      what,
+    });
+  } catch (error) {
+    // A result that still errors after the retries counts as a failed attempt.
+    const failed =
+      error instanceof TransientError
+        ? new GenerationFailedError(`${what}: result kept failing: ${error.message}`)
+        : error;
+    if (failed instanceof GenerationFailedError) {
+      await deps.jobs.update(row.id, {
+        status: failed.expired ? 'expired' : 'failed',
+        error: failed.message,
+        latency_ms: Date.now() - started,
+      });
+    }
+    throw failed;
+  }
+
+  const cost = provider.estimateCost(req, result);
+  await deps.jobs.update(row.id, {
+    status: 'done',
+    output_json: JSON.stringify(result),
+    cost_usd: cost,
+    latency_ms: Date.now() - started,
+  });
+  deps.logger.info(`${what}: done`, { cost_usd: cost, latency_ms: Date.now() - started });
+  const finished = (await deps.jobs.findByKey(keys.idempotencyKey)) ?? row;
+  return { result, job: finished, reused: false };
+}
+
+export type SyncCallResult<R> = { result: R; costUsd: number | null };
+
+/** Synchronous paid calls (the LLM): no request_id, but still one generation_jobs row per attempt. */
+export async function generateOnceSync<R>(
+  deps: GenerateDeps,
+  id: JobIdentity,
+  request: unknown,
+  call: (signal: AbortSignal) => Promise<SyncCallResult<R>>,
+  opts: Pick<GenerateOptions, 'timeoutMs' | 'reuse'>,
+): Promise<Generated<R>> {
+  const keys = jobKeys(id, request);
+  const what = label(id);
+  let row = await deps.jobs.findByKey(keys.idempotencyKey);
+  if (row?.status === 'done' && row.output_json) {
+    return { result: JSON.parse(row.output_json) as R, job: row, reused: false };
+  }
+  if (row?.status === 'failed') {
+    throw new GenerationFailedError(`${what} already failed: ${row.error ?? 'no reason'}`);
+  }
+  if (!row && opts.reuse) {
+    const reused = await reuseFromEarlierRun<R>(deps, id, request, keys);
+    if (reused) return reused;
+  }
+  row ??= await deps.jobs.insert({ ...id, ...keys, input: request }, 'submitting');
+
+  const started = Date.now();
+  try {
+    const { result, costUsd } = await call(AbortSignal.timeout(opts.timeoutMs));
+    await deps.jobs.update(row.id, {
+      status: 'done',
+      output_json: JSON.stringify(result),
+      cost_usd: costUsd,
+      latency_ms: Date.now() - started,
+    });
+    deps.logger.info(`${what}: done`, { cost_usd: costUsd, latency_ms: Date.now() - started });
+    const finished = (await deps.jobs.findByKey(keys.idempotencyKey)) ?? row;
+    return { result, job: finished, reused: false };
+  } catch (error) {
+    await deps.jobs.update(row.id, {
+      status: 'failed',
+      error: errorMessage(error),
+      latency_ms: Date.now() - started,
+    });
+    throw error;
+  }
+}
