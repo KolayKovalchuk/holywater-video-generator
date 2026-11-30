@@ -105,7 +105,8 @@ How it works and why: [ADR 0009](adr/0009-human-review-after-verify-cap.md). At 
 ### `plan_shots` — deterministic
 Output: an array of `ShotStateSchema`, one per shot. The verified take's probed length sets the video's length ([ADR 0007](adr/0007-voiceover-separate-tts.md)):
 - The voiceover starts after a lead-in (`LEAD_IN_S`, 0.5 s) and is followed by a tail (`TAIL_S`, 0.5 s) of picture only. If they would push the total past 30 s, the tail is dropped first, then the lead-in.
-- The total is at least 8 s; a short line gets a longer silent tail.
+- The total is at least `MIN_VIDEO_S` (8 s); a short line gets a longer silent tail.
+- `SENTENCE_PAUSES=true` (off by default) splits that extra time equally between the line's sentences instead, with no limit on one pause. The length of the video does not change. The STT word timings say where to look, and the pause goes in the middle of a silence measured in the take (FFmpeg `silencedetect`), so it never cuts a word. A sentence end gets no pause if there is no such silence, or if a word next to it has no match in the transcript. With no pause at all, the time stays in the tail.
 - A total over 15 s gets 2 shots of equal length; otherwise 1 shot.
 - Each shot asks the model for the next whole second at or above its planned length; `assemble` cuts it to the planned length.
 - The video prompt is the shared description, the shot prompt and fixed sentences: no dialogue, ambient sound only, no on-screen text. It never contains the line; the step checks the written part, since the fixed sentences can share words with a short line ("No.").
@@ -133,14 +134,14 @@ Runs once per shot, after `qc_video` accepted a clip and before `shot_result`. W
 ### `assemble` — FFmpeg
 Where FFmpeg comes from, how media is probed, the start check and the re-encode rule: [ADR 0012](adr/0012-assembly-ffmpeg-cli.md). `assemble`, `qc_video` and `qc_final` call FFmpeg and the probe only through the `media` module ([`src/media/`](../src/media/)), never through a child process or node-av of their own.
 
-One FFmpeg pass ([`src/media/assemble.ts`](../src/media/assemble.ts)): each shot is re-encoded, scaled and cropped to 1080×1920 at 30 fps, padded by cloning its last frame if it runs short, and cut to its planned length; the shots are joined with the concat filter; the verified take is loudness-normalised (EBU R128), delayed by the lead-in and padded with silence to the end. Output `AssembledSchema`.
+One FFmpeg pass ([`src/media/assemble.ts`](../src/media/assemble.ts)): each shot is re-encoded, scaled and cropped to 1080×1920 at 30 fps, padded by cloning its last frame if it runs short, and cut to its planned length; the shots are joined with the concat filter; the verified take is loudness-normalised (EBU R128), split at the pauses of `plan_shots`, if there are any, with every sample kept, delayed by the lead-in and padded with silence to the end. Output `AssembledSchema`.
 
 Under it goes the sound of every shot with `useSound` ([ADR 0016](adr/0016-clip-sound-under-the-voiceover.md)): loudness-normalised, cut to the planned length, faded over 0.2 s at both ends, and joined. `BACKGROUND_DUCK_DB` lowers it while the voice speaks, with a 0.2 s ramp on each side; at the default 0 it keeps its level. A shot without it is silent there. If no shot has it, the take is the only audio mapped. Levels: `VOICE_LUFS`, `BACKGROUND_LUFS` and `BACKGROUND_DUCK_DB`, frozen into the run's settings like the rest, so a change applies to new runs. To remix a finished video, run the same idea with `--reuse-generations`.
 
-What `qc_final` checks, and subtitles on by default: [ADR 0013](adr/0013-final-probe-check-and-subtitles.md). Subtitle cues ([`src/text/subtitle-timing.ts`](../src/text/subtitle-timing.ts)) group the line's words into cues of at most 5 words or 26 characters, breaking at sentence ends and commas. The line's words are matched to the transcript's words with the same alignment `verify_audio` uses; a word with no timing shares the gap between its neighbours. The ASS file goes to `work/subtitles.ass`.
+What `qc_final` checks, and subtitles on by default: [ADR 0013](adr/0013-final-probe-check-and-subtitles.md). Subtitle cues ([`src/text/subtitle-timing.ts`](../src/text/subtitle-timing.ts)) group the line's words into cues of at most 5 words or 26 characters, breaking at sentence ends and commas. The line's words are matched to the transcript's words with the same alignment `verify_audio` uses; a word with no timing shares the gap between its neighbours. Words after a pause are shifted by it. The ASS file goes to `work/subtitles.ass`.
 
 ### `qc_final` — probe
-Output `RunOutputSchema`. Runs the checks of [ADR 0013](adr/0013-final-probe-check-and-subtitles.md) plus one more: the file is exactly the output size. Stream lengths are read from packet timestamps (an FFmpeg pass through the `media` module), because the container length hides a short audio track. `pnpm smoke` runs the same checks on a file with a cut-off voiceover and expects a failure.
+Output `RunOutputSchema`. Runs the checks of [ADR 0013](adr/0013-final-probe-check-and-subtitles.md) plus one more: the file is exactly the output size. Inserted pauses count as part of the take's length. Stream lengths are read from packet timestamps (an FFmpeg pass through the `media` module), because the container length hides a short audio track. `pnpm smoke` runs the same checks on a file with a cut-off voiceover and expects a failure.
 
 ## Providers and models
 

@@ -38,7 +38,11 @@ export async function writeMockTake(
     .trim();
   const file = path.join(filesDir, `${requestId}.mp3`);
   const durationS = mockSpeechDurationS(spokenText);
-  await makeTestTone(file, { durationS, hz: 440 });
+  // A voice stops for a moment after a sentence.
+  const mute = mockWordTimings(spokenText, durationS).flatMap((w, i, all) =>
+    /[.!?]$/.test(w.text) && i < all.length - 1 ? [{ startS: w.end - 0.1, endS: all[i + 1]!.start }] : [],
+  );
+  await makeTestTone(file, { durationS, hz: 440, mute });
   await writeFile(`${file}.speech.json`, JSON.stringify({ text: spokenText, durationS }));
   return { url: pathToFileURL(file).href, durationS };
 }

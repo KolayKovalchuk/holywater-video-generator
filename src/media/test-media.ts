@@ -63,8 +63,14 @@ export async function makeBlankVideo(
   );
 }
 
-/** A voiceover stand-in: a tone of the given length, as mp3. */
-export async function makeTestTone(out: string, opts: { durationS: number; hz?: number }): Promise<void> {
+/** A voiceover stand-in: a tone of the given length, as mp3, silent in the `mute` stretches. */
+export async function makeTestTone(
+  out: string,
+  opts: { durationS: number; hz?: number; mute?: { startS: number; endS: number }[] },
+): Promise<void> {
+  const mute = (opts.mute ?? [])
+    .map((m) => `volume=0:enable='between(t,${m.startS.toFixed(3)},${m.endS.toFixed(3)})'`)
+    .join(',');
   await mkdir(path.dirname(out), { recursive: true });
   await runFfmpeg(
     [
@@ -73,6 +79,7 @@ export async function makeTestTone(out: string, opts: { durationS: number; hz?: 
       'lavfi',
       '-i',
       `sine=frequency=${opts.hz ?? 440}:sample_rate=44100:duration=${opts.durationS}`,
+      ...(mute ? ['-af', mute] : []),
       '-c:a',
       'libmp3lame',
       '-b:a',

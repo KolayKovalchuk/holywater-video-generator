@@ -53,6 +53,8 @@ export const EnvSchema = z.object({
   MAX_CLIP_S: num(15),
   LEAD_IN_S: num(0.5),
   TAIL_S: num(0.5),
+  /** plan_shots: spread the time left over between the sentences instead of after the voiceover. */
+  SENTENCE_PAUSES: bool(false),
   DURATION_TOLERANCE_S: num(0.3),
   ASPECT_TOLERANCE: num(0.02),
 
@@ -145,6 +147,8 @@ export const RunSettingsSchema = z.object({
     maxClipS: z.number(),
     leadInS: z.number(),
     tailS: z.number(),
+    /** Absent in runs started before the key existed. */
+    sentencePauses: z.boolean().optional(),
     durationToleranceS: z.number(),
     aspectTolerance: z.number(),
   }),
@@ -191,6 +195,7 @@ export function runSettingsFrom(
       maxClipS: config.MAX_CLIP_S,
       leadInS: config.LEAD_IN_S,
       tailS: config.TAIL_S,
+      sentencePauses: config.SENTENCE_PAUSES,
       durationToleranceS: config.DURATION_TOLERANCE_S,
       aspectTolerance: config.ASPECT_TOLERANCE,
     },

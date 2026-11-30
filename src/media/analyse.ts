@@ -1,8 +1,28 @@
 import { runFfmpeg } from './ffmpeg.ts';
 
 /**
- * Measurements used by `pnpm smoke` to check the mux and the subtitle burn-in on test media.
+ * Measurements of media files. `plan_shots` uses the silences; the others are for `pnpm smoke` and tests.
  */
+
+/** Below this level, for at least this long, a take counts as silent. */
+const SILENCE_DB = -40;
+const SILENCE_MIN_S = 0.12;
+
+/** The silent stretches of the first audio track, in order. */
+export async function findSilences(file: string): Promise<{ startS: number; endS: number }[]> {
+  const filter = `silencedetect=noise=${SILENCE_DB}dB:d=${SILENCE_MIN_S}`;
+  const { stderr } = await runFfmpeg(
+    // silencedetect reports at the info level.
+    ['-v', 'info', '-i', file, '-map', '0:a:0', '-af', filter, '-f', 'null', '-'],
+    { timeoutMs: 60_000 },
+  );
+  const starts = [...stderr.matchAll(/silence_start: (-?[\d.]+)/g)].map((m) => Number(m[1]));
+  const ends = [...stderr.matchAll(/silence_end: (-?[\d.]+)/g)].map((m) => Number(m[1]));
+  return starts.flatMap((startS, i) => {
+    const endS = ends[i];
+    return endS === undefined ? [] : [{ startS: Math.max(0, startS), endS }];
+  });
+}
 
 /**
  * Mean and max volume (dBFS) of the first audio track between start and start+duration.

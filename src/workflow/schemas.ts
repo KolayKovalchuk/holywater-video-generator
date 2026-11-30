@@ -143,6 +143,10 @@ export const TimelineSchema = z.object({
   leadInS: z.number(),
   totalS: z.number(),
   shotCount: z.number().int().min(1).max(2),
+  /** Silence inserted between the take's sentences (SENTENCE_PAUSES). Absent when there is none. */
+  pauses: z
+    .array(z.object({ afterWord: z.number().int(), atS: z.number(), durationS: z.number() }))
+    .optional(),
 });
 export type Timeline = z.infer<typeof TimelineSchema>;
 

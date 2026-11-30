@@ -11,11 +11,12 @@ import {
 import { round } from '../../core/time.ts';
 import { downloadTo } from '../../generation/download.ts';
 import { generateOnceQueued } from '../../generation/generate-once.ts';
-import { extractAudio, probeMedia } from '../../media/index.ts';
+import { extractAudio, findSilences, probeMedia } from '../../media/index.ts';
 import type { SttResult } from '../../providers/types.ts';
 import { leaksLine } from '../../text/leak.ts';
 import { parseLine } from '../../text/line.ts';
 import { normaliseText } from '../../text/normalise.ts';
+import { findSentenceBreaks, type SentenceBreak } from '../../text/sentence-breaks.ts';
 import type { PipelineDeps } from '../deps.ts';
 import { runPaths } from '../paths.ts';
 import {
@@ -53,6 +54,23 @@ export function planTimeline(audioS: number, timing: RunSettings['timing']): Tim
   return { audioS, leadInS: round(leadInS, 3), totalS, shotCount };
 }
 
+/** Time left over after the lead-in, the voiceover and the tail: a short line's longer silent tail. */
+function spareS(timeline: Timeline, timing: RunSettings['timing']): number {
+  return round(timeline.totalS - timeline.leadInS - timeline.audioS - timing.tailS, 3);
+}
+
+/** Moves the time left over into equal pauses at the breaks. The video's length does not change. */
+export function addPauses(
+  timeline: Timeline,
+  timing: RunSettings['timing'],
+  breaks: SentenceBreak[],
+): Timeline {
+  // Rounded down, so the pauses never push the voiceover into the tail.
+  const each = Math.floor((spareS(timeline, timing) / breaks.length) * 1000) / 1000;
+  if (breaks.length === 0 || each <= 0) return timeline;
+  return { ...timeline, pauses: breaks.map((b) => ({ ...b, durationS: each })) };
+}
+
 /** The part of a video prompt the LLM wrote: the only part that could hold the line. */
 export function writtenPrompt(script: Script, shotIndex: number): string {
   const shot = script.shots[shotIndex]?.prompt ?? script.shots[0]!.prompt;
@@ -79,13 +97,23 @@ export function createPlanShotsStep(deps: PipelineDeps) {
       const scriptResult = ScriptResultSchema.parse(await getStepResultAsync('script_result'));
       const { ctx } = inputData;
       const { parts } = parseLine(ctx.idea);
-      const timeline = planTimeline(inputData.take.durationS, ctx.settings.timing);
+      const { take, line } = inputData;
+      const { timing } = ctx.settings;
+      let timeline = planTimeline(take.durationS, timing);
+      if (timing.sentencePauses && spareS(timeline, timing) > 0) {
+        const breaks = findSentenceBreaks(line, take.words, await findSilences(take.audioPath));
+        timeline = addPauses(timeline, timing, breaks);
+        if (!timeline.pauses) deps.logger.warn('plan_shots: no silence between sentences, no pauses added');
+      }
       const plannedS = round(timeline.totalS / timeline.shotCount, 3);
       const requestS = Math.ceil(plannedS - 1e-6);
       deps.logger.info('plan_shots: planned', {
         total_s: timeline.totalS,
         shots: timeline.shotCount,
         lead_in_s: timeline.leadInS,
+        ...(timeline.pauses
+          ? { pauses: timeline.pauses.length, pause_s: timeline.pauses[0]?.durationS }
+          : {}),
       });
       return Array.from({ length: timeline.shotCount }, (_, shotIndex) => {
         const prompt = composeVideoPrompt(scriptResult.script, shotIndex);

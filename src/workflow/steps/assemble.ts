@@ -40,7 +40,10 @@ export function createAssembleStep(deps: PipelineDeps) {
       let subtitlesPath: string | undefined;
       if (options.subtitles) {
         subtitlesPath = runPaths.subtitles(ctx.runDir);
-        const cues = buildCues(line, take.words, { leadInS: timeline.leadInS });
+        const cues = buildCues(line, take.words, {
+          leadInS: timeline.leadInS,
+          pauses: timeline.pauses ?? [],
+        });
         await mkdir(path.dirname(subtitlesPath), { recursive: true });
         await writeFile(subtitlesPath, buildAss(cues, { width: output.width, height: output.height }));
       }
@@ -50,6 +53,7 @@ export function createAssembleStep(deps: PipelineDeps) {
         voicePath: take.audioPath,
         voiceDurationS: take.durationS,
         leadInS: timeline.leadInS,
+        pauses: timeline.pauses,
         totalS: timeline.totalS,
         levels: ctx.settings.audio,
         subtitlesPath,
@@ -94,7 +98,8 @@ export async function finalChecks(
     info.video?.width === output.width && info.video?.height === output.height,
     info.video ? `${info.video.width}x${info.video.height}` : 'no video',
   );
-  const needed = a.timeline.leadInS + a.take.durationS;
+  const pausesS = (a.timeline.pauses ?? []).reduce((s, p) => s + p.durationS, 0);
+  const needed = a.timeline.leadInS + a.take.durationS + pausesS;
   if (info.audioStreams > 0) {
     const audioS = await streamDurationS(a.finalPath, 'audio');
     add(
