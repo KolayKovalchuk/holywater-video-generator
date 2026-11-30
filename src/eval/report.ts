@@ -42,6 +42,7 @@ export type Summary = {
   length: [number, number];
   scriptFirstTry: [number, number];
   costTotal: number;
+  unpricedCalls: number;
   costPerVideo: number;
   wallPerRun: number;
 };
@@ -61,6 +62,7 @@ export function summarise(metrics: RunMetrics[]): Summary {
     length: count((m) => m.lengthPass),
     scriptFirstTry: count((m) => m.scriptFirstTry),
     costTotal,
+    unpricedCalls: metrics.reduce((n, m) => n + m.unpricedCalls, 0),
     costPerVideo: done.length ? done.reduce((s, m) => s + m.costUsd, 0) / done.length : 0,
     wallPerRun: avg(metrics.filter((m) => m.wallMs !== null).map((m) => m.wallMs!)),
   };
@@ -120,6 +122,7 @@ export function renderReport(
     out.push(`| Cost per finished video (avg) | ${usd(s.costPerVideo)} |`);
   }
   out.push(`| Cost, whole eval | ${usd(s.costTotal)} |`);
+  if (s.unpricedCalls) out.push(`| Calls with no known price (not in the costs) | ${s.unpricedCalls} |`);
   out.push(`| Wall time per run (avg) | ${sec(s.wallPerRun)} |`);
   const ff = meta.falseFailure;
   out.push(
@@ -198,6 +201,7 @@ export function renderComparison(a: { label: string; s: Summary }, b: { label: s
     row('Length pass', pct(...a.s.length), pct(...b.s.length)),
     row('Cost per finished video (avg)', usd(a.s.costPerVideo), usd(b.s.costPerVideo)),
     row('Cost, whole eval', usd(a.s.costTotal), usd(b.s.costTotal)),
+    row('Calls with no known price (not in the costs)', String(a.s.unpricedCalls), String(b.s.unpricedCalls)),
     row('Wall time per run (avg)', sec(a.s.wallPerRun), sec(b.s.wallPerRun)),
     '',
     'Which shot prompts read better is a human judgement: compare the "Shot prompts" sections of the two reports.',

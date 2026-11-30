@@ -1,5 +1,5 @@
 import type { JobRow } from '../db/jobs.ts';
-import { peekRun } from '../workflow/runs.ts';
+import { peekRun, unpricedCalls } from '../workflow/runs.ts';
 import type { Runtime } from '../workflow/runtime.ts';
 
 /**
@@ -27,6 +27,8 @@ export type RunMetrics = {
   scriptFirstTry: boolean | null;
   scriptAttempts: number;
   costUsd: number;
+  /** Finished calls with no known price: they are not in costUsd. */
+  unpricedCalls: number;
   wallMs: number | null;
   stages: Record<string, StageStats>;
   /** The shared description and shot prompts the LLM wrote (for reading side by side). */
@@ -104,6 +106,7 @@ export async function runMetrics(
     scriptFirstTry: scriptRows.length === 0 ? null : scriptRows[0]?.status === 'done' && Boolean(scriptOut),
     scriptAttempts: scriptRows.length,
     costUsd: Object.values(stages).reduce((s, x) => s + x.costUsd, 0),
+    unpricedCalls: unpricedCalls(rows),
     wallMs: entry.wallMs ?? null,
     stages,
     script: scriptOut?.script

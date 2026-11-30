@@ -41,11 +41,9 @@ A model is one **spec** file plus one **mock** file, registered by config key. S
 
 ## LLM models
 
-`LLM_MODEL` is a Mastra model router string (`provider/model`). Check the ID exists in the installed router:
-```sh
-grep -o '"claude-[a-z0-9-]*"' node_modules/@mastra/core/dist/provider-registry-*.js | sort -u
-```
-Add provider options to `src/providers/llm/options.ts` (one mapper per provider prefix; check option names in the bundled provider schema, e.g. `grep -o 'structuredOutputMode' node_modules/@mastra/core/dist/*.js`) and the list price to `LLM_PRICES`. Don't add an AI SDK provider package.
+`LLM_MODEL` is any `provider/model` of Mastra's model router (ADR 0015). Trying one needs no code: set `LLM_MODEL`, `LLM_API_KEY` (that provider's key) and, for costs, `LLM_PRICES`. A start warning says what will not work as configured.
+
+Code is needed only for a provider's effort or other options: add a mapper to `MAPPERS` in `src/providers/llm/options.ts` and a request test to `test/llm-switch.test.ts`. Check option names in the bundled provider schema, e.g. `grep -o 'structuredOutputMode' node_modules/@mastra/core/dist/*.js`. A price used often goes in `LIST_PRICES`. Don't add an AI SDK provider package.
 
 ## Check
 

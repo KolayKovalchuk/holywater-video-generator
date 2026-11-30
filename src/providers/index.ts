@@ -5,7 +5,7 @@ import { createRealFalTransport } from './fal/real-transport.ts';
 import { type FalModelSpec, type FalTransport, falProvider } from './fal/transport.ts';
 import { createMastraLlm } from './llm/mastra-llm.ts';
 import { createMockLlm, mockScriptResponder } from './llm/mock-llm.ts';
-import type { LlmSettings } from './llm/options.ts';
+import type { LlmPrices, LlmSettings } from './llm/options.ts';
 import { STT_MODELS } from './stt/registry.ts';
 import { TTS_MODELS } from './tts/registry.ts';
 import type { LlmProvider, SttProvider, TtsProvider, VideoProvider } from './types.ts';
@@ -52,10 +52,16 @@ export function createProvidersFromTransport(
   };
 }
 
-export function createRealProviders(env: { FAL_KEY?: string | undefined }): Providers {
+export function createRealProviders(env: {
+  FAL_KEY?: string | undefined;
+  LLM_API_KEY?: string | undefined;
+  LLM_PRICES: LlmPrices;
+}): Providers {
   if (!env.FAL_KEY) throw new ConfigError('FAL_KEY is not set. Add it to .env (see .env.example).');
+  const llmKey = env.LLM_API_KEY;
+  if (!llmKey) throw new ConfigError('LLM_API_KEY is not set. Add it to .env (see .env.example).');
   return createProvidersFromTransport(createRealFalTransport(env.FAL_KEY), (model, settings) =>
-    createMastraLlm(model, settings),
+    createMastraLlm(model, settings, llmKey, env.LLM_PRICES),
   );
 }
 

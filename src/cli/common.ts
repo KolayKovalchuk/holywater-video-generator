@@ -1,10 +1,12 @@
-import { type AppConfig, loadConfig, loadDotEnv } from '../config/config.ts';
+import { type AppConfig, loadConfig, loadDotEnv, type RunSettings } from '../config/config.ts';
 import { ConfigError, errorMessage, InputError } from '../core/errors.ts';
+import { createLogger } from '../core/logger.ts';
 import { checkFfmpeg, setFfmpegPath } from '../media/index.ts';
+import { llmModelProblem, llmWarnings, providerOf } from '../providers/llm/options.ts';
 import { STT_MODELS } from '../providers/stt/registry.ts';
 import { TTS_MODELS } from '../providers/tts/registry.ts';
 import { VIDEO_MODELS } from '../providers/video/registry.ts';
-import { type RunOutcome, runCostUsd } from '../workflow/runs.ts';
+import { type RunOutcome, runCostUsd, unpricedCalls } from '../workflow/runs.ts';
 import { createRuntime, type Runtime } from '../workflow/runtime.ts';
 
 /**
@@ -34,18 +36,45 @@ export function checkKeysAndModels(config: AppConfig, mode: 'real' | 'mock'): vo
   if (!VIDEO_MODELS[config.VIDEO_MODEL]) unknown.push(`VIDEO_MODEL=${config.VIDEO_MODEL}`);
   if (unknown.length) throw new ConfigError(`Unknown model in config: ${unknown.join(', ')}`);
   if (mode === 'mock') return;
-  const missing: string[] = [];
-  if (!config.FAL_KEY) missing.push('FAL_KEY (video, TTS and STT through fal)');
-  const provider = config.LLM_MODEL.split('/')[0];
-  if (provider === 'anthropic' && !config.ANTHROPIC_API_KEY) missing.push('ANTHROPIC_API_KEY (script LLM)');
-  if (provider === 'google' && !process.env.GOOGLE_GENERATIVE_AI_API_KEY && !process.env.GOOGLE_API_KEY) {
-    missing.push('GOOGLE_API_KEY (script LLM)');
+  const problems: string[] = [];
+  if (!config.FAL_KEY) problems.push('Missing key: FAL_KEY (video, TTS and STT through fal)');
+  const modelProblem = llmModelProblem(config.LLM_MODEL);
+  if (modelProblem) problems.push(modelProblem);
+  else if (!config.LLM_API_KEY) {
+    problems.push(`Missing key: LLM_API_KEY (the ${providerOf(config.LLM_MODEL)} key, for the script LLM)`);
   }
-  if (missing.length) {
+  if (problems.length) {
     throw new ConfigError(
-      `Missing key(s): ${missing.join(', ')}.\nCopy .env.example to .env and fill them in, or run with --mock for an offline run.`,
+      `${problems.join('.\n')}.\nCopy .env.example to .env and fill them in, or run with --mock for an offline run.`,
     );
   }
+  const logger = createLogger();
+  for (const w of llmWarnings(config.LLM_MODEL, config.LLM_EFFORT, config.LLM_PRICES)) logger.warn(w);
+}
+
+/**
+ * The config with the models the run was started with: a resume uses those, not the current ones.
+ * LLM_API_KEY belongs to the provider of the current LLM_MODEL, so it must never go to another one.
+ */
+export function configForRun(
+  config: AppConfig,
+  settings: Pick<RunSettings, 'llm' | 'tts' | 'stt' | 'video'>,
+): AppConfig {
+  const [started, now] = [providerOf(settings.llm.model), providerOf(config.LLM_MODEL)];
+  if (started !== now) {
+    throw new ConfigError(
+      `This run was started with LLM_MODEL=${settings.llm.model}, but LLM_MODEL is now ${config.LLM_MODEL}, ` +
+        `so LLM_API_KEY may be a key of ${now}. To continue the run, set LLM_MODEL and LLM_API_KEY back to ${started}.`,
+    );
+  }
+  return {
+    ...config,
+    LLM_MODEL: settings.llm.model,
+    LLM_EFFORT: settings.llm.effort,
+    TTS_MODEL: settings.tts.model,
+    STT_MODEL: settings.stt.model,
+    VIDEO_MODEL: settings.video.model,
+  };
 }
 
 export async function preflight(config: AppConfig, mode: 'real' | 'mock'): Promise<void> {
@@ -65,11 +94,10 @@ export async function openRuntimeForRun(config: AppConfig, runId: string): Promi
     await probe.close();
     throw new InputError(`No run with ID ${runId} in ${config.dbUrl}.`);
   }
-  const input = (state as { payload?: { settings?: { providerMode?: string } } }).payload;
-  const mode = input?.settings?.providerMode === 'real' ? 'real' : 'mock';
-  if (mode === 'mock') return probe;
+  const settings = (state as { payload?: { settings?: RunSettings } }).payload?.settings;
+  if (settings?.providerMode !== 'real') return probe;
   await probe.close();
-  checkKeysAndModels(config, 'real');
+  checkKeysAndModels(configForRun(config, settings), 'real');
   return createRuntime({ config, mode: 'real' });
 }
 
@@ -77,7 +105,8 @@ const out = (line = '') => process.stdout.write(`${line}\n`);
 
 export async function printOutcome(rt: Runtime, outcome: RunOutcome): Promise<number> {
   const cost = await runCostUsd(rt, outcome.runId);
-  const costText = `$${cost.toFixed(4)} (list-price estimate from generation_jobs)`;
+  const unpriced = unpricedCalls(await rt.jobs.listByRun(outcome.runId));
+  const costText = `$${cost.toFixed(4)} (list-price estimate from generation_jobs${unpriced ? `, without ${unpriced} call(s) with no known price` : ''})`;
   out();
   if (outcome.status === 'done') {
     const o = outcome.output;

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { type RunOptions, runSettingsFrom } from '../config/config.ts';
 import { errorMessage, InputError } from '../core/errors.ts';
 import { sleep } from '../core/time.ts';
+import type { JobRow } from '../db/jobs.ts';
 import type { Runtime } from './runtime.ts';
 import {
   type ReviewResume,
@@ -258,6 +259,11 @@ export async function reviewRun(rt: Runtime, runId: string, decision: ReviewResu
   } catch (error) {
     return failedOutcome(rt, runId, errorMessage(error));
   }
+}
+
+/** Finished calls whose cost is missing from the totals because the model has no known price. */
+export function unpricedCalls(rows: JobRow[]): number {
+  return rows.filter((r) => r.status === 'done' && !r.reused_from && r.cost_usd === null).length;
 }
 
 export async function runCostUsd(rt: Runtime, runId: string): Promise<number> {

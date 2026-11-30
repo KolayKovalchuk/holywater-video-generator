@@ -18,7 +18,7 @@ A TypeScript project that typechecks, lints, tests and runs `.ts` files with pla
 2. Biome for lint and format (one dev dependency, no plugins).
 3. Vitest config: `src/**/*.test.ts` and `test/**/*.test.ts`.
 4. `package.json` scripts: `typecheck`, `lint`, `format`, `test`, `smoke`, `check`, and the CLI commands.
-5. `.env.example` with `FAL_KEY`, `ANTHROPIC_API_KEY` and the documented defaults.
+5. `.env.example` with `FAL_KEY`, `LLM_API_KEY` and the documented defaults.
 6. `.github/workflows/ci.yml`: install, typecheck, lint, test, smoke.
 
 ## Acceptance checks

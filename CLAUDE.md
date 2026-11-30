@@ -34,7 +34,7 @@ One Mastra workflow, one step per stage, each step with zod input and output sch
 | --- | --- | --- |
 | `ingest` | Checks the idea (1–3 sentences), creates the run folder | |
 | `parse_line` | Finds the line by regex, masks it as `[LINE]` | [0001](docs/adr/0001-spoken-line-marked-by-quotes.md), [0003](docs/adr/0003-english-only.md) |
-| `script` | LLM writes the visual prompt for each shot, with one shared description of character and setting | [0011](docs/adr/0011-llm-claude-haiku-5-5.md), [0014](docs/adr/0014-llm-sees-an-idea-without-quotes.md) |
+| `script` | LLM writes the visual prompt for each shot, with one shared description of character and setting | [0011](docs/adr/0011-llm-claude-haiku-5-5.md), [0014](docs/adr/0014-llm-sees-an-idea-without-quotes.md), [0015](docs/adr/0015-any-router-model-as-script-llm.md) |
 | `tts` | Narrator voiceover of the exact line | [0007](docs/adr/0007-voiceover-separate-tts.md), [0008](docs/adr/0008-tts-minimax-speech-02-hd.md) |
 | `verify_audio` | STT on the take, normalised transcript must match the line exactly; regenerate audio up to N tries, then human review (`review` step) | [0009](docs/adr/0009-human-review-after-verify-cap.md), [0010](docs/adr/0010-stt-elevenlabs-scribe.md) |
 | `plan_shots` | Sizes the video to the verified voiceover: 1–2 shots | [0007](docs/adr/0007-voiceover-separate-tts.md) |
@@ -93,18 +93,18 @@ Human review:
 - `@mastra/core` 1.86.0 and `@mastra/libsql` (SQLite file) for workflow state ([ADR 0004](docs/adr/0004-orchestrator-mastra.md)).
 - `@libsql/client` for the `generation_jobs` table, in the same file as the snapshots. It is the same version `@mastra/libsql` uses: keep a single copy in the lockfile.
 - `@fal-ai/client` queue API for video, TTS and STT ([ADR 0005](docs/adr/0005-video-provider-fal.md)).
-- LLM through Mastra's model router, which reads `ANTHROPIC_API_KEY` itself. Don't add an AI SDK provider package ([ADR 0011](docs/adr/0011-llm-claude-haiku-5-5.md)).
+- LLM through Mastra's model router, which gets `LLM_API_KEY` explicitly. Don't add an AI SDK provider package ([ADR 0015](docs/adr/0015-any-router-model-as-script-llm.md)).
 - `node-av` and `@seydx/node-av-ffmpeg`, both pinned to 7.1.0 (FFmpeg 8.1.3). The FFmpeg CLI package is an optional peer of node-av, so it is a direct dependency. `node-av` is the only entry in `onlyBuiltDependencies` in `pnpm-workspace.yaml` ([ADR 0012](docs/adr/0012-assembly-ffmpeg-cli.md)).
 - zod for every stage schema and the probe result.
 - Dev: TypeScript, `@types/node` 22 (the lowest supported Node), Vitest, Biome (lint and format).
 
 Models, with the fallback after the slash. Model IDs, prices and limits are in each ADR:
-- LLM: Claude Haiku 5.5 / Gemini 3.8 Flash; Claude Sonnet 5.5 is the upgrade ([ADR 0011](docs/adr/0011-llm-claude-haiku-5-5.md)).
+- LLM: Claude Haiku 5.5 by default ([ADR 0011](docs/adr/0011-llm-claude-haiku-5-5.md)), or any model of Mastra's router ([ADR 0015](docs/adr/0015-any-router-model-as-script-llm.md)).
 - Video: Gemini Omni Flash 1.2, 360p for dev and evals, 1080p for the final videos / Seedance 2.0 ([ADR 0006](docs/adr/0006-video-models.md)).
 - TTS: MiniMax Speech-02 HD / Eleven Multilingual v2 ([ADR 0008](docs/adr/0008-tts-minimax-speech-02-hd.md)).
 - STT: ElevenLabs Scribe / Whisper large-v3 ([ADR 0010](docs/adr/0010-stt-elevenlabs-scribe.md)).
 
-Config: every key and default is in [.env.example](.env.example) and validated in `src/config/config.ts`. The keys are `ANTHROPIC_API_KEY` (read by Mastra's model router) and `FAL_KEY`.
+Config: every key and default is in [.env.example](.env.example) and validated in `src/config/config.ts`. The keys are `FAL_KEY` and `LLM_API_KEY`, the key of the `LLM_MODEL` provider.
 
 ## Commands
 

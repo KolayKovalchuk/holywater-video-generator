@@ -8,7 +8,7 @@ description: Run real (paid) pipeline runs, the eval set, the LLM comparison and
 ## Before spending anything
 
 1. `pnpm check` is green (offline).
-2. `.env` has `FAL_KEY` and `ANTHROPIC_API_KEY`. Never print them.
+2. `.env` has `FAL_KEY` and `LLM_API_KEY`. Never print them.
 3. Note the spend so far (see `inspect-run`) and the budget the user set. Stop and report when the next step would cross it.
 4. Run the cheapest version first: 360p, one idea, `--only <id>`.
 

@@ -13,7 +13,6 @@ const reply = (status: number) =>
 
 describe('Mastra LLM errors (D4)', () => {
   beforeEach(() => {
-    vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
   afterEach(() => {
@@ -22,7 +21,7 @@ describe('Mastra LLM errors (D4)', () => {
     vi.restoreAllMocks();
   });
   const call = () =>
-    createMastraLlm('anthropic/claude-haiku-5-5', { effort: 'low' }).generateObject({
+    createMastraLlm('anthropic/claude-haiku-5-5', { effort: 'low' }, 'test-key').generateObject({
       schema: ScriptSchema,
       system: 's',
       prompt: 'p',

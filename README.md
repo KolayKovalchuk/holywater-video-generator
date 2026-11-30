@@ -24,7 +24,7 @@ Keys in `.env`:
 | Key | Used for |
 | --- | --- |
 | `FAL_KEY` | video (Gemini Omni Flash 1.2), TTS (MiniMax Speech-02 HD) and STT (ElevenLabs Scribe), all through fal |
-| `ANTHROPIC_API_KEY` | the script LLM (Claude Haiku 5.5) |
+| `LLM_API_KEY` | the script LLM: an Anthropic key for the default Claude Haiku 5.5, or the key of the provider in `LLM_MODEL` |
 
 Every other setting has a default; see [.env.example](.env.example).
 
