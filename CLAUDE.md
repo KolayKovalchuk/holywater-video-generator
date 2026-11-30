@@ -79,11 +79,11 @@ Providers and paid calls:
 - Paid calls go through one `generateOnce` wrapper (timeouts, backoff, job-id persistence, idempotency key).
 
 State:
-- `generation_jobs`, in the same libSQL file as the Mastra snapshots, is the only store for job state and latency: one row per attempt, LLM calls included. It holds no prices or cost estimates. Don't add a second copy, such as a `manifest.json` or a run summary file.
+- `generation_jobs`, in the same libSQL file as the Mastra snapshots, is the only store for job state and latency: one row per attempt, LLM calls included. It holds no prices or cost estimates. Don't add a second copy, such as a `manifest.json`. The one exception is `runs/<runId>/report_<UTC time>.md`: a view for people, always built from the database. No code reads it, and writing it never fails a run.
 - Resume reads only `generation_jobs` and the Mastra snapshots.
 - Traces are for viewing only. No code reads them, and tracing never fails a run ([ADR 0017](docs/adr/0017-local-traces-with-mastra.md)).
 - Every paid call in a step passes the step's span to `generateOnce`. Commands open a runtime through `openRuntime`, so that `runCli` saves the last spans.
-- Media files live in `runs/<runId>/`.
+- Media files and saved reports live in `runs/<runId>/`.
 
 Workflow:
 - Regenerate loops use `.dountil()`. A per-shot workflow throws only after its own tries run out, because a throwing step fails a whole `.parallel()` block.
@@ -124,6 +124,7 @@ Config: every key and default is in [.env.example](.env.example) and validated i
 - `pnpm generate "<idea>"` — one run, from idea to video file. `--no-review` fails at the verify cap instead of suspending. `--no-subtitles` turns off burn-in. `--resolution 1080p` for final videos. `--mock` runs offline with every model mocked. `--reuse-generations` (dev only) reuses finished paid jobs from earlier runs.
 - `pnpm review <runId>` — shows the word diff and the take's path, then resumes with `approve`, `regenerate` or `fail` and an optional note.
 - `pnpm resume <runId>` — restarts an interrupted run, or re-runs a failed one from the failed step. `--retry` gives a loop that used up its tries a new set, and resubmits an `unconfirmed` job. It waits up to ~15 s for the run lease to expire, and explains why.
+- `pnpm report <runId>` — prints one run's whole flow as Markdown from the database. Read-only, and works for a run in any state. `generate`, `resume` and `review` save the same text as `report_<UTC time>.md` when they end.
 - `pnpm eval` — runs the eval set (6–8 ideas) unattended.
 - `pnpm smoke` — offline check: FFmpeg runs and has the `subtitles` filter, makes test media, runs `assemble` and `qc_final`, burns a test subtitle and checks the mix. CI runs it with no FFmpeg setup step.
 - `pnpm eval:compare <a.md> <b.md>` — compares two eval reports, recomputed from the database.

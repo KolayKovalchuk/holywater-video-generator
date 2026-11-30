@@ -1,11 +1,12 @@
 import path from 'node:path';
 
 /**
- * Run folder layout: runs/<runId>/ holds only media files.
+ * Run folder layout: runs/<runId>/ holds the media files and the saved reports.
  *   audio/take-<n>.mp3          every TTS take
  *   shots/shot-<k>-try-<n>.mp4  every video attempt, as downloaded
  *   work/subtitles.ass          intermediate files for assembly
  *   final.mp4                   the result
+ *   report_<UTC time>.md        a report, as the database was at that time; no code reads it
  */
 export const runPaths = {
   dir: (runsDir: string, runId: string) => path.join(runsDir, runId),
@@ -14,4 +15,6 @@ export const runPaths = {
     path.join(runDir, 'shots', `shot-${shotIndex + 1}-try-${attempt}.mp4`),
   subtitles: (runDir: string) => path.join(runDir, 'work', 'subtitles.ass'),
   final: (runDir: string) => path.join(runDir, 'final.mp4'),
+  report: (runDir: string, at: Date) =>
+    path.join(runDir, `report_${at.toISOString().replace(/[:.]/g, '-')}.md`),
 };

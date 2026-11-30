@@ -49,6 +49,13 @@ export function buildScriptPrompt(idea: string, feedback: string | null): string
   return parts.join('\n\n');
 }
 
+/** The reason the previous attempt was rejected, as `buildScriptPrompt` wrote it (for `pnpm report`). */
+export function feedbackIn(prompt: string): string | null {
+  return (
+    /\nYour previous answer was rejected: ([\s\S]*)\nFix this and answer again\.$/.exec(prompt)?.[1] ?? null
+  );
+}
+
 /** The idea as the LLM sees it: masked when it has quotes, else whole (ADR 0014). */
 export function ideaForLlm(parsed: Parsed): string {
   return parsed.quoted ? parsed.maskedIdea : parsed.line;

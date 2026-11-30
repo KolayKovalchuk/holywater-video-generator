@@ -4,7 +4,7 @@ import { MediaInfoSchema } from '../media/index.ts';
 
 /**
  * Stage artifacts: the zod schemas of every step's input and output. Step outputs live in the
- * Mastra snapshot; the run folder holds only media files.
+ * Mastra snapshot; the run folder holds media files and reports.
  */
 
 export const RunInputSchema = z.object({

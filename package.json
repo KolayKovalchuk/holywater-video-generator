@@ -16,6 +16,7 @@
     "eval": "node --disable-warning=ExperimentalWarning src/cli/eval.ts",
     "eval:compare": "node --disable-warning=ExperimentalWarning src/cli/eval-compare.ts",
     "acceptance:stt": "node --disable-warning=ExperimentalWarning src/cli/stt-acceptance.ts",
+    "report": "node --disable-warning=ExperimentalWarning src/cli/report.ts",
     "studio": "node --disable-warning=ExperimentalWarning src/cli/studio.ts",
     "typecheck": "tsc --noEmit -p .",
     "lint": "biome check .",

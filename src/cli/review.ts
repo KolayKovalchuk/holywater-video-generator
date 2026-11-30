@@ -4,7 +4,7 @@ import { InputError } from '../core/errors.ts';
 import { checkFfmpeg } from '../media/index.ts';
 import { peekRun, reviewRun } from '../workflow/runs.ts';
 import type { ReviewResume } from '../workflow/schemas.ts';
-import { loadCliConfig, openRuntimeForRun, printOutcome, runCli } from './common.ts';
+import { finishRun, loadCliConfig, openRuntimeForRun, printOutcome, runCli } from './common.ts';
 
 const USAGE = `Usage: pnpm review <runId> [--decision approve|regenerate|fail] [--note "<text>"]
 
@@ -68,5 +68,5 @@ await runCli(async () => {
   }
   const resume: ReviewResume = { decision: decision as ReviewResume['decision'], ...(note ? { note } : {}) };
   const outcome = await reviewRun(rt, runId, resume);
-  return printOutcome(outcome);
+  return finishRun(rt, outcome);
 });

@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util';
 import { InputError } from '../core/errors.ts';
 import { startRun } from '../workflow/runs.ts';
 import { validateIdea } from '../workflow/steps/ingest.ts';
-import { loadCliConfig, openRuntime, preflight, printOutcome, runCli } from './common.ts';
+import { finishRun, loadCliConfig, openRuntime, preflight, runCli } from './common.ts';
 
 const USAGE = `Usage: pnpm generate "<idea>" [options]
 
@@ -49,5 +49,5 @@ await runCli(async () => {
     subtitles: !values['no-subtitles'],
     reuseGenerations: values['reuse-generations'],
   });
-  return printOutcome(outcome);
+  return finishRun(rt, outcome);
 });

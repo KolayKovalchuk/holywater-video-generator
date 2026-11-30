@@ -6,6 +6,7 @@ import { llmModelProblem, llmWarnings, providerOf } from '../providers/llm/optio
 import { STT_MODELS } from '../providers/stt/registry.ts';
 import { TTS_MODELS } from '../providers/tts/registry.ts';
 import { VIDEO_MODELS } from '../providers/video/registry.ts';
+import { saveReport } from '../report/run-report.ts';
 import type { RunOutcome } from '../workflow/runs.ts';
 import { createRuntime, type Runtime } from '../workflow/runtime.ts';
 
@@ -145,6 +146,20 @@ export function printOutcome(outcome: RunOutcome): number {
     out('  Resuming would fail the same way: change the idea or the settings and start a new run.');
   }
   return EXIT.failed;
+}
+
+/**
+ * The end of every command that ran a run: prints the outcome and saves a report of the run.
+ * The report is extra: if it can't be written, the outcome and the exit code stay the same.
+ */
+export async function finishRun(rt: Runtime, outcome: RunOutcome): Promise<number> {
+  const code = printOutcome(outcome);
+  try {
+    out(`  report:    ${await saveReport(rt, outcome.runId)}`);
+  } catch (error) {
+    rt.logger.warn('the report was not saved', { error: errorMessage(error) });
+  }
+  return code;
 }
 
 /** Runs a CLI main and maps errors to exit codes. */

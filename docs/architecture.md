@@ -33,10 +33,10 @@ flowchart TD
   fal -.-> video
   fal -.-> verify_clip_audio
   db[("runs/mastra.db: Mastra snapshots, generation_jobs, verify_decisions, traces")]
-  files[("runs/runId/: media files")]
+  files[("runs/runId/: media files, reports")]
 ```
 
-Every paid call (LLM, TTS, STT, video) goes through `generateOnce` and writes a `generation_jobs` row. Every step's output is in the Mastra snapshot. The run folder holds only media.
+Every paid call (LLM, TTS, STT, video) goes through `generateOnce` and writes a `generation_jobs` row. Every step's output is in the Mastra snapshot. The run folder holds only media and saved reports.
 
 ## Orchestration
 The pipeline is one Mastra workflow with one step per stage. Each step has typed (zod) input and output schemas. The workflow is built in [`src/workflow/pipeline.ts`](../src/workflow/pipeline.ts):
@@ -149,7 +149,7 @@ Each model is one spec in `src/providers/<tts|stt|video>/`: its fal endpoint, in
 `--mock` swaps the fal transport for an offline fake that runs each model's mock: the real mappers still run. Mock jobs are recorded as `mock:<model>`, so they never mix with paid jobs. A mock TTS take is a tone with a sidecar file holding the words it "speaks", and a mock clip has a sidecar too (empty unless a test fills it); the mock STT "hears" either by reading the sidecar from the audio URL, so the STT request still carries only the URL.
 
 ## Run folder
-`runs/<runId>/` holds the run's media files:
+`runs/<runId>/` holds the run's media files and saved reports:
 
 | Path | Holds |
 | --- | --- |
@@ -157,6 +157,7 @@ Each model is one spec in `src/providers/<tts|stt|video>/`: its fal endpoint, in
 | `shots/shot-<k>-try-<n>.mp4` | every video attempt, as downloaded |
 | `work/subtitles.ass` | the subtitle file for the burn-in |
 | `final.mp4` | the result |
+| `report_<UTC time>.md` | one per `generate`, `resume` or `review` that ended, e.g. `report_2026-11-30T15-43-07-130Z.md` ([Observability](#observability)) |
 
 Downloads go to a `.part` file first and are skipped when the file is already there, so a resumed step does not download twice. `runs/.mock-fal/` holds the fake fal queue of mock runs.
 
@@ -189,7 +190,7 @@ Downloads go to a `.part` file first and are skipped when the file is already th
   `submitting` means the row was written but the provider has not confirmed the submit. A crash in that window is resubmitted on resume and may be paid twice ([cut corners](cut-corners.md)).
 - `verify_decisions` table: same file. One row per verdict on a take: `run_id`, `take_attempt`, `decided_by` (`stt` or `human`), `decision` (`pass`, `mismatch`, `approve`, `regenerate` or `fail`), `diff_json`, `note`, `created_at`. The eval report reads the STT false-failure rate from it ([ADR 0009](adr/0009-human-review-after-verify-cap.md)).
 - Idempotency keys include the run ID, so every run and every eval pays for its own generations. `pnpm generate --reuse-generations` (dev only) first looks for a finished job with the same content key from any earlier run and records it as a new row with `reused_from` set.
-- Run summary: none is written to disk. A `pnpm report <runId>` command that prints one from the database can be added later if needed. The eval report lists only run IDs and recomputes its numbers from these tables.
+- Run summary: the saved reports in the run folder are copies for people. The database stays the only source, and no code reads a saved report. The eval report lists only run IDs and recomputes its numbers from these tables.
 
 ## Error policy
 
@@ -223,7 +224,7 @@ Attempt caps, lengths and timeouts are config values ([`.env.example`](../.env.e
 - Other points: none in the PoC. The production design would add approval of the script before video generation and review of shots that failed `qc_video` at their cap ([cut corners](cut-corners.md)).
 
 ## CLI
-Commands and flags: [README](../README.md). Exit codes:
+Commands and flags: [README](../README.md). `pnpm report` exits 0 for any run it can read, whatever that run's state. Exit codes of the others:
 
 | Code | Meaning |
 | --- | --- |
@@ -235,6 +236,7 @@ Commands and flags: [README](../README.md). Exit codes:
 ## Observability
 - `generation_jobs`: status and latency of every paid attempt; `verify_decisions`: every verdict. Cost is not recorded.
 - Traces: one span per step and pass, one per paid call, and the LLM's own spans, in `mastra_ai_spans` in the same file. `pnpm studio` shows them. They are for viewing only: what is recorded and why is in [ADR 0017](adr/0017-local-traces-with-mastra.md). Code: [`src/workflow/tracing.ts`](../src/workflow/tracing.ts), [`src/generation/call-span.ts`](../src/generation/call-span.ts). A result taken from its row (a resume, `--reuse-generations`) makes no call and has no span.
+- `pnpm report <runId>`: one run as Markdown on stdout, with every stage, attempt and verdict in pipeline order. It reads `generation_jobs`, `verify_decisions` and the snapshot, never the traces, makes no paid call and needs no keys. A value that is not stored is left out. `generate`, `resume` and `review` save the same text to the [run folder](#run-folder) when they end. The time in the name is UTC and is taken just before the database is read: the file is outdated if the run was saved later than that. Earlier reports are kept. A killed command or `pnpm eval` saves none, and a report that can't be written is only a warning. In a failed 2-shot run, the snapshot may keep the `qc_video` result of one shot only. Code: [`src/report/run-report.ts`](../src/report/run-report.ts).
 - Logs: one line per event on stderr (`LOG_LEVEL`, default `info`), e.g. `video shot 1 try 1: submitted request_id=…`. Mastra's own logger is silent unless `MASTRA_LOG_LEVEL` is set.
 - `pnpm eval` writes the report described in [`evals/`](../evals/).
 - No metrics dashboards and no alerts ([cut corners](cut-corners.md)).

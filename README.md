@@ -63,6 +63,7 @@ A run ends in one of three states. The exit code says which.
 | --- | --- |
 | `pnpm review <runId>` | shows the word diff and the take's path, then resumes with `approve`, `regenerate` or `fail` (asks, or `--decision … --note …`) |
 | `pnpm resume <runId>` | restarts an interrupted run (waits up to ~15 s for the killed process's lease to expire), or re-runs a failed one from the failed step. `--retry` gives a loop that used up its tries a new set, and submits a job again whose reply was lost (it may be paid twice) |
+| `pnpm report <runId>` | prints the whole flow of one run as Markdown: every stage, attempt and verdict. `generate`, `resume` and `review` save the same text to the run folder when they end; this command shows the run as it is now |
 | `pnpm smoke` | offline check, also run in CI |
 | `pnpm eval` | runs the eval set in [evals/ideas.json](evals/ideas.json) unattended and writes `evals/report-<label>.md` (`--label`, `--only`, `--script-only`, `--mock`) |
 | `pnpm eval:compare <a.md> <b.md>` | compares two eval reports, recomputed from the database |
@@ -74,7 +75,7 @@ A run ends in one of three states. The exit code says which.
 
 | Path | Holds |
 | --- | --- |
-| `runs/<runId>/` | media: voiceover takes, shots, subtitles, `final.mp4` |
+| `runs/<runId>/` | media: voiceover takes, shots, subtitles, `final.mp4`; and `report_<UTC time>.md`, the run as it was at that time |
 | `runs/mastra.db` | workflow snapshots, `generation_jobs` (every paid attempt: status, latency), `verify_decisions` and traces |
 | `src/workflow/` | the Mastra workflow and its steps |
 | `src/providers/` | one spec per model: mapper, mock, fal OpenAPI schema |

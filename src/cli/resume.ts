@@ -2,7 +2,7 @@ import { parseArgs } from 'node:util';
 import { InputError } from '../core/errors.ts';
 import { checkFfmpeg } from '../media/index.ts';
 import { resumeRun } from '../workflow/runs.ts';
-import { loadCliConfig, openRuntimeForRun, printOutcome, runCli } from './common.ts';
+import { finishRun, loadCliConfig, openRuntimeForRun, runCli } from './common.ts';
 
 const USAGE = `Usage: pnpm resume <runId> [--retry]
 
@@ -36,5 +36,5 @@ await runCli(async () => {
     retry: values.retry,
     onWait: (msg) => process.stderr.write(`${msg}\n`),
   });
-  return printOutcome(outcome);
+  return finishRun(rt, outcome);
 });

@@ -5,21 +5,14 @@ description: Inspect a pipeline run by run ID - its status, stage outputs, gener
 
 # Inspect a run
 
-State lives in `runs/mastra.db` (or `$DB_URL`): Mastra snapshots, `generation_jobs`, `verify_decisions`. Media lives in `runs/<runId>/`. Nothing else is a source of truth.
+State lives in `runs/mastra.db` (or `$DB_URL`): Mastra snapshots, `generation_jobs`, `verify_decisions`. Media and saved reports live in `runs/<runId>/`. Nothing else is a source of truth.
 
-## Quick look (no sqlite3 needed)
+## Quick look
 
 ```sh
-node --disable-warning=ExperimentalWarning -e '
-import("@libsql/client").then(async ({ createClient }) => {
-  const db = createClient({ url: "file:runs/mastra.db" });
-  const id = process.argv[1];
-  const jobs = await db.execute({ sql: "SELECT stage, shot_index, attempt, model, status, request_id, latency_ms, error FROM generation_jobs WHERE run_id = ? ORDER BY created_at", args: [id] });
-  console.table(jobs.rows);
-  const d = await db.execute({ sql: "SELECT take_attempt, decided_by, decision, note, diff_json FROM verify_decisions WHERE run_id = ? ORDER BY id", args: [id] });
-  console.table(d.rows);
-})' <runId>
+pnpm report <runId>
 ```
+Every stage, attempt and verdict, plus the command that brings the run back. The saved `report_<UTC time>.md` files in the run folder are older copies of it: don't decide from them. It is read-only, so it is safe on a run that is still going. It leaves out the request inputs and idempotency keys: read those from `generation_jobs`.
 
 Paid calls so far, per model (what they cost is only in the provider dashboards):
 ```sh

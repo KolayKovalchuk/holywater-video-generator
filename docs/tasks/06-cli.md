@@ -26,4 +26,4 @@ pnpm test test/crash-resume.test.ts              # a killed run resumes
 ```
 
 ## Out of scope
-A web UI. A `report` command.
+A web UI.
