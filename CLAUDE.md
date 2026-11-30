@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-A proof-of-concept video generator. It takes a 1–3 sentence idea and makes one 8–30 s vertical (9:16) video of 1–2 shots, in which a line from the idea is spoken word for word. It runs with one command after a clean clone. The PoC is a solo take-home test task with a ~19 h build budget and a $20–30 development budget for paid generations. Size every risk, cost and abstraction to that, not to a production rollout.
+A proof-of-concept video generator. It takes a 1–3 sentence idea and makes one 8–30 s vertical (9:16) video of 1–2 shots, in which a line from the idea is spoken word for word. It runs with one command after a clean clone. The PoC is a solo take-home test task with a $20–30 development budget for paid generations. Size every risk, cost and abstraction to that, not to a production rollout.
 
 ## Where things are written down
 

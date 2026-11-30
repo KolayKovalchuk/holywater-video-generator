@@ -8,7 +8,7 @@ The output is one 8–30 s video of 1–2 shots, and the line must be heard word
 - the video model itself. Gemini Omni Flash 1.2 and Seedance 2.0 both generate lip-synced speech from a quoted line in the prompt ([ADR 0006](0006-video-models.md));
 - TTS followed by a lip-sync model on a shot with a face.
 
-ADR 0002 compared only a narrator with a lip-sync stage, and missed the video model's own speech. The budget is $20–30 for development and 19 hours.
+ADR 0002 compared only a narrator with a lip-sync stage, and missed the video model's own speech. The budget is $20–30 for development.
 ## Decision
 The line is spoken by an off-screen narrator, made with TTS from the exact text and muxed over the video. Nobody speaks on screen.
 - The STT verbatim check runs on the TTS audio. A failed check regenerates only the audio.

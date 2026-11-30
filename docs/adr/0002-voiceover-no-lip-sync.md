@@ -2,7 +2,7 @@
 Status: Superseded by [0007](0007-voiceover-separate-tts.md)
 Date: 2026-11-28
 ## Context
-The output is one 8–30 s video of 1–2 shots, with the line spoken word for word. The line can be spoken by an on-screen character or by an off-screen narrator. The budget is $20–30 for development and 19 hours.
+The output is one 8–30 s video of 1–2 shots, with the line spoken word for word. The line can be spoken by an on-screen character or by an off-screen narrator. The budget is $20–30 for development.
 ## Decision
 The line is a voiceover from an off-screen narrator. There is no lip sync.
 ## Alternatives

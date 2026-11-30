@@ -2,7 +2,7 @@
 Status: Accepted
 Date: 2026-11-29
 ## Context
-The pipeline needs orchestration with typed stage artifacts, regenerate loops, per-shot parallelism and crash-resume that does not pay twice for the same generation. The production design also needs human-in-the-loop. The PoC has a 19-hour budget, must run with one command, and uses a TypeScript stack.
+The pipeline needs orchestration with typed stage artifacts, regenerate loops, per-shot parallelism and crash-resume that does not pay twice for the same generation. The production design also needs human-in-the-loop. The PoC must run with one command and uses a TypeScript stack.
 ## Decision
 Mastra workflows (`@mastra/core`, pin version 1.86.0) are the orchestrator. Workflow state lives in libSQL (`@mastra/libsql`, a SQLite file URL) for the PoC. Why Mastra:
 - It is TypeScript-first. LangGraph.js follows the Python-first LangGraph, and new features land in Python first.
