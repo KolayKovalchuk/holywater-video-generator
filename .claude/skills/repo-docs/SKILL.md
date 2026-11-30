@@ -46,7 +46,7 @@ A choice that is hard to undo or that shapes the code gets one. Link it from the
 
 ## Cut corners row
 
-`| ID | Shortcut | Impact | Effort | Why | Full version | ADR |` — either an ADR link or Why + Full version, never both. Put it under the right topic, sorted by impact (High, Medium, Low), then effort (L, M, S).
+`| Shortcut | Impact | Effort | Why | Full version | ADR |` — every row has a short Why and Full version, and an ADR link if there is one. With an ADR, both are a summary of it and add no reason that it does not give. Put it under the right topic, sorted by impact (High, Medium, Low), then effort (L, M, S).
 
 ## AI log entry
 

@@ -27,7 +27,7 @@ Before writing code for a stage, read its section in `architecture.md` and the A
 - Accepted ADRs are never edited, except their Status line. To change a decision, write a new ADR with "Supersedes NNNN" (or "Supersedes the <part> of NNNN; the rest stands"), set the old one to "Superseded by MMMM" (or "Partly superseded by MMMM"), and repoint the links in `architecture.md`.
 - ADR format: `# NNNN — <decision>`, then `Status`, `Date`, and `## Context`, `## Decision`, `## Alternatives`, `## Consequences`. The last consequence is a `Full Version:` line. A choice that is hard to undo or that shapes the code gets an ADR.
 - `architecture.md` has no list of ADRs. Each ADR is linked from the section it affects.
-- Cut corners: a row has either an ADR link or its Why and Full version, never both. Rows are grouped by topic and sorted by impact, then effort, largest first.
+- Cut corners: every row has a short Why and Full version, and an ADR link if there is one. With an ADR, both are a summary of it and add no reason that it does not give. This is the one exception to "one home per fact". Rows are grouped by topic and sorted by impact, then effort, largest first.
 - AI log: numbered entries, newest last, in the form **what happened → how it was found → what I did**.
 - No references to anything outside the repo: no plan phases, task-spec IDs or "doc not in the repo". Say what is checked or done, not which plan step does it.
 - Risks are framed for a solo test task. A production-only concern gets at most one short clause or the `Full Version:` line, never a risk with mitigations.
