@@ -6,7 +6,8 @@ import { elevenMultilingualV2Mock } from './eleven-multilingual-v2.mock.ts';
 /**
  * Eleven Multilingual v2 on fal: the TTS fallback (ADR 0008). Schema: ./openapi/eleven-multilingual-v2.json.
  * The voice ID must be an ElevenLabs voice name (e.g. "Rachel"), so switching to this model means
- * setting TTS_VOICE_ID too. * The model reports no duration; the probe of the downloaded take gives it.
+ * setting TTS_VOICE_ID too.
+ * The model reports no duration; the probe of the downloaded take gives it.
  */
 
 export const ElevenInputSchema = z

@@ -6,7 +6,8 @@ import { whisperLargeV3Mock } from './whisper-large-v3.mock.ts';
 /**
  * Whisper large-v3 on fal (`fal-ai/whisper`): the STT fallback (ADR 0010). Schema: ./openapi/whisper-large-v3.json.
  * `prompt` is sent empty on purpose: a prompt would pull the transcript toward the line.
- * Word-level chunks give the subtitle timings. */
+ * Word-level chunks give the subtitle timings.
+ */
 
 export const WhisperInputSchema = z
   .object({
