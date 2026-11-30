@@ -1,3 +1,4 @@
+import { STAGES } from '../db/jobs.ts';
 import type { EvalKind, RunMetrics } from './metrics.ts';
 
 /**
@@ -61,12 +62,11 @@ export function summarise(metrics: RunMetrics[]): Summary {
 }
 
 function stageTable(metrics: RunMetrics[]): string[] {
-  const stages = ['script', 'tts', 'verify_audio', 'video'];
   const lines = [
     '| Stage | Attempts (avg / max per run) | Failed attempts | Latency per attempt (avg) |',
     '| --- | --- | --- | --- |',
   ];
-  for (const s of stages) {
+  for (const s of STAGES) {
     const st = metrics.map((m) => m.stages[s]!).filter(Boolean);
     const attempts = st.map((x) => x.attempts);
     const totalAttempts = attempts.reduce((a, b) => a + b, 0);

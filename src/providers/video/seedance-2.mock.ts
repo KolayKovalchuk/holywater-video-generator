@@ -7,6 +7,8 @@ export const seedance2Mock: MockResponder = async (input, ctx) => {
     durationS: Number(input.duration ?? 5),
     resolution: String(input.resolution ?? '480p'),
     wrongAspect: ctx.wrongAspect,
+    speech: ctx.clipSpeech,
+    silent: ctx.silentClip,
   });
   return { video: { url: clip.url, content_type: 'video/mp4' }, seed: 42 };
 };

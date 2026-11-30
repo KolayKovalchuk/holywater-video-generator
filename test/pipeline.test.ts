@@ -2,10 +2,11 @@ import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { audioLevelsDb } from '../src/media/index.ts';
 import { createMockLlm, mockScriptResponder } from '../src/providers/llm/mock-llm.ts';
 import { containsLine } from '../src/text/leak.ts';
 import { LINE_PLACEHOLDER, parseLine } from '../src/text/line.ts';
-import { reviewRun, startRun } from '../src/workflow/runs.ts';
+import { type RunOutcome, reviewRun, startRun } from '../src/workflow/runs.ts';
 import { mockDir, type Runtime } from '../src/workflow/runtime.ts';
 import { cleanup, IDEA_QUOTED, mockRuntime, NO_REVIEW_OPTS, REVIEW_OPTS, tempDir } from './helpers.ts';
 
@@ -310,7 +311,116 @@ describe('pipeline (mock providers)', () => {
     expect(await stageRows(out.runId, 'video')).toHaveLength(3);
   });
 
+  // ---------- verify_clip_audio (ADR 0016) ----------
+
+  const STT_ENDPOINT = 'fal-ai/elevenlabs/speech-to-text/scribe-v2';
+  const LONG_IDEA = `A narrator says "${words(45)}."`;
+  /** Loudest sound near the end of the final video, where the voiceover is over. */
+  const tailMaxDb = async (out: RunOutcome) => {
+    if (out.status !== 'done') throw new Error(`run ${out.status}`);
+    return (await audioLevelsDb(out.output.finalPath, out.output.durationS - 1.5, 1)).maxDb;
+  };
+
+  it('a clip with no words is checked once, and its sound is in the final video', async () => {
+    rt = await mockRuntime(dir);
+    const out = await startRun(rt, IDEA_QUOTED, REVIEW_OPTS);
+    const rows = await stageRows(out.runId, 'verify_clip_audio');
+    expect(rows.map((r) => [r.shot_index, r.attempt, r.status])).toEqual([[0, 1, 'done']]);
+    expect(await tailMaxDb(out)).toBeGreaterThan(-40);
+  });
+
+  it('a clip with words loses its sound, and is not generated again', async () => {
+    rt = await mockRuntime(dir, { faults: { clipSpeech: { [VIDEO_ENDPOINT]: { '1': 'hello' } } } });
+    const out = await startRun(rt, IDEA_QUOTED, REVIEW_OPTS);
+    expect(await stageRows(out.runId, 'video')).toHaveLength(1);
+    expect(await stageRows(out.runId, 'verify_clip_audio')).toHaveLength(1);
+    expect(await tailMaxDb(out)).toBeLessThan(-60);
+  });
+
+  it('the same holds for the fallback STT model', async () => {
+    rt = await mockRuntime(dir, {
+      env: { STT_MODEL: 'whisper-large-v3' },
+      faults: { clipSpeech: { [VIDEO_ENDPOINT]: { '1': 'hello' } } },
+    });
+    expect(await tailMaxDb(await startRun(rt, IDEA_QUOTED, REVIEW_OPTS))).toBeLessThan(-60);
+    expect(await tailMaxDb(await startRun(rt, IDEA_QUOTED, REVIEW_OPTS))).toBeGreaterThan(-40);
+  });
+
+  it('a transcript with audio events only is not speech', async () => {
+    rt = await mockRuntime(dir, {
+      faults: { clipSpeech: { [VIDEO_ENDPOINT]: { '1': '(thunder rumbles) [rain] ...' } } },
+    });
+    expect(await tailMaxDb(await startRun(rt, IDEA_QUOTED, REVIEW_OPTS))).toBeGreaterThan(-40);
+  });
+
+  it('when the check gives no verdict, the sound is left out and the run finishes', async () => {
+    // Job 1 of the STT endpoint is verify_audio, job 2 is the clip.
+    rt = await mockRuntime(dir, { faults: { failJobs: { [STT_ENDPOINT]: [2] } } });
+    const out = await startRun(rt, IDEA_QUOTED, REVIEW_OPTS);
+    expect((await stageRows(out.runId, 'verify_clip_audio')).map((r) => r.status)).toEqual(['failed']);
+    expect(await stageRows(out.runId, 'video')).toHaveLength(1);
+    expect(await tailMaxDb(out)).toBeLessThan(-60);
+  });
+
+  it('a clip with no audio track is not sent to STT', async () => {
+    rt = await mockRuntime(dir, { faults: { silentClip: { [VIDEO_ENDPOINT]: [1] } } });
+    const out = await startRun(rt, IDEA_QUOTED, REVIEW_OPTS);
+    expect(await stageRows(out.runId, 'verify_clip_audio')).toHaveLength(0);
+    expect(await tailMaxDb(out)).toBeLessThan(-60);
+  });
+
+  it('with 2 shots, only the one with words loses its sound', async () => {
+    rt = await mockRuntime(dir, {
+      env: { SHOT_CONCURRENCY: '1' },
+      faults: { clipSpeech: { [VIDEO_ENDPOINT]: { '2': 'hello' } } },
+    });
+    const out = await startRun(rt, LONG_IDEA, REVIEW_OPTS);
+    expect((await stageRows(out.runId, 'verify_clip_audio')).map((r) => r.shot_index).sort()).toEqual([0, 1]);
+    if (out.status !== 'done') throw new Error(out.status);
+    const half = out.output.durationS / 2;
+    const clipTone = async (at: number) =>
+      (await audioLevelsDb(out.output.finalPath, at, half - 2, 1000)).meanDb;
+    expect((await clipTone(1)) - (await clipTone(half + 1))).toBeGreaterThan(15);
+  });
+
+  it('a regenerated clip is checked under the attempt that was accepted', async () => {
+    rt = await mockRuntime(dir, { faults: { wrongAspect: { [VIDEO_ENDPOINT]: [1] } } });
+    const out = await startRun(rt, IDEA_QUOTED, REVIEW_OPTS);
+    expect((await stageRows(out.runId, 'verify_clip_audio')).map((r) => r.attempt)).toEqual([2]);
+  });
+
+  it('the clip STT request never contains the line, only the clip URL and fixed settings', async () => {
+    rt = await mockRuntime(dir);
+    const out = await startRun(rt, IDEA_QUOTED, REVIEW_OPTS);
+    const [video] = await stageRows(out.runId, 'video');
+    const [row] = await stageRows(out.runId, 'verify_clip_audio');
+    expect(containsLine(row!.input_json!, LINE)).toBe(false);
+    expect(JSON.parse(row!.input_json!)).toEqual({
+      audio_url: JSON.parse(video!.output_json!).videoUrl,
+      language_code: 'en',
+      tag_audio_events: false,
+      diarize: false,
+    });
+  });
+
+  it('the video prompt asks for ambient sound only', async () => {
+    rt = await mockRuntime(dir);
+    const out = await startRun(rt, IDEA_QUOTED, REVIEW_OPTS);
+    const [video] = await stageRows(out.runId, 'video');
+    expect(JSON.parse(video!.input_json!).prompt).toMatch(/ambient sound.*No voices.*singing or music/);
+  });
+
   // ---------- assemble ----------
+
+  it('new sound levels with --reuse-generations remix a video without a new paid job', async () => {
+    rt = await mockRuntime(dir);
+    const first = await startRun(rt, IDEA_QUOTED, REVIEW_OPTS);
+    await rt.close();
+    rt = await mockRuntime(dir, { env: { BACKGROUND_LUFS: '-40' } });
+    const second = await startRun(rt, IDEA_QUOTED, { ...REVIEW_OPTS, reuseGenerations: true });
+    expect((await rt.jobs.listByRun(second.runId)).every((r) => r.reused_from)).toBe(true);
+    expect((await tailMaxDb(first)) - (await tailMaxDb(second))).toBeCloseTo(16, 0);
+  });
 
   it('--no-subtitles skips the burn-in', async () => {
     rt = await mockRuntime(dir);

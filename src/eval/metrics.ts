@@ -1,4 +1,4 @@
-import type { JobRow } from '../db/jobs.ts';
+import { type JobRow, STAGES } from '../db/jobs.ts';
 import { peekRun } from '../workflow/runs.ts';
 import type { Runtime } from '../workflow/runtime.ts';
 
@@ -31,8 +31,6 @@ export type RunMetrics = {
   /** The shared description and shot prompts the LLM wrote (for reading side by side). */
   script: { characterAndSetting: string; shots: string[] } | null;
 };
-
-const STAGES = ['script', 'tts', 'verify_audio', 'video'] as const;
 
 function stageStats(rows: JobRow[], stage: string): StageStats {
   const r = rows.filter((x) => x.stage === stage);

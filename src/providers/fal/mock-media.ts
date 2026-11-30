@@ -5,7 +5,7 @@ import { makeTestTone, makeTestVideo } from '../../media/index.ts';
 
 /**
  * Shared helpers for model mocks. A mock TTS take is a tone plus a `.speech.json` sidecar that
- * holds the words it "speaks"; a mock STT "hears" the take by reading that sidecar from the audio
+ * holds the words it "speaks", and a mock clip has one too; a mock STT "hears" either by reading that sidecar from the audio
  * URL. So the STT request still carries only the audio URL, never the line.
  */
 
@@ -71,13 +71,24 @@ const RESOLUTION_HEIGHT: Record<string, number> = { '360p': 640, '480p': 854, '7
 export async function writeMockClip(
   filesDir: string,
   requestId: string,
-  opts: { durationS: number; resolution: string; wrongAspect?: boolean | undefined },
+  opts: {
+    durationS: number;
+    resolution: string;
+    wrongAspect?: boolean | undefined;
+    speech?: string | undefined;
+    silent?: boolean | undefined;
+  },
 ): Promise<{ url: string; width: number; height: number }> {
   const file = path.join(filesDir, `${requestId}.mp4`);
   const h = Math.min(RESOLUTION_HEIGHT[opts.resolution] ?? 640, 1280);
   let width = Math.round((h * 9) / 16 / 2) * 2;
   let height = h;
   if (opts.wrongAspect) [width, height] = [height, width];
-  await makeTestVideo(file, { durationS: opts.durationS, width, height, toneHz: 1000 });
+  await makeTestVideo(file, { durationS: opts.durationS, width, height, toneHz: opts.silent ? null : 1000 });
+  // What a mock STT "hears" in the clip: nothing, unless a test says so.
+  await writeFile(
+    `${file}.speech.json`,
+    JSON.stringify({ text: opts.speech ?? '', durationS: opts.durationS }),
+  );
   return { url: pathToFileURL(file).href, width, height };
 }

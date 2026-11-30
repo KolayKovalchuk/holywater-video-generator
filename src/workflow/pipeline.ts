@@ -19,7 +19,7 @@ export const PIPELINE_ID = 'video-pipeline';
  *   ingest → parse_line
  *   → dountil(script)            → script_result
  *   → voiceover_start → dountil(voiceover round: dountil(tts → verify_audio) → review) → voiceover_result
- *   → plan_shots → foreach(shot: dountil(video → qc_video) → shot_result)
+ *   → plan_shots → foreach(shot: dountil(video → qc_video) → verify_clip_audio → shot_result)
  *   → assemble → qc_final
  */
 export function buildPipeline(deps: PipelineDeps, opts: { shotConcurrency: number }) {

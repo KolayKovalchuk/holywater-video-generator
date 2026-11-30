@@ -7,6 +7,8 @@ export const geminiOmniFlash12Mock: MockResponder = async (input, ctx) => {
     durationS: Number(input.duration ?? 8),
     resolution: String(input.resolution ?? '360p'),
     wrongAspect: ctx.wrongAspect,
+    speech: ctx.clipSpeech,
+    silent: ctx.silentClip,
   });
   return { video: { url: clip.url, content_type: 'video/mp4', file_name: `${ctx.requestId}.mp4` } };
 };

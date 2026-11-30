@@ -14,6 +14,7 @@ import {
   makeTestTone,
   makeTestVideo,
 } from '../media/index.ts';
+import { FakeFaultsSchema } from '../providers/fal/fake-transport.ts';
 import { startRun } from '../workflow/runs.ts';
 import { createRuntime } from '../workflow/runtime.ts';
 import { finalChecks } from '../workflow/steps/assemble.ts';
@@ -23,7 +24,7 @@ import { EXIT, runCli } from './common.ts';
  * pnpm smoke: an offline check that needs no keys and no network (ADR 0012, ADR 0013).
  * 1. FFmpeg runs and has the subtitles filter.
  * 2. The whole pipeline runs on mock providers and passes qc_final.
- * 3. The mux: the voiceover is the only audio; the clips' own tone track is gone.
+ * 3. The mix: the voiceover at its level, over the clips' own tone at its level, the same under the voice.
  * 4. A test subtitle is burned in and visible.
  * 5. qc_final catches a final file whose audio is cut short.
  */
@@ -47,12 +48,20 @@ await runCli(async () => {
     check('ffmpeg runs, has the subtitles filter', true, ff.version);
 
     // 2. The whole pipeline on mocks.
-    const config = loadConfig({ ...process.env, RUNS_DIR: path.join(dir, 'runs'), POLL_INTERVAL_MS: '20' });
+    const config = loadConfig({
+      ...process.env,
+      RUNS_DIR: path.join(dir, 'runs'),
+      POLL_INTERVAL_MS: '20',
+      // The default levels: the check is of the mix, not of the user's own levels.
+      VOICE_LUFS: '',
+      BACKGROUND_LUFS: '',
+      BACKGROUND_DUCK_DB: '',
+    });
     const rt = await createRuntime({
       config,
       mode: 'mock',
       logger: values.verbose ? createLogger('info') : silentLogger,
-      faults: { failJobs: {}, speech: {}, wrongAspect: {} },
+      faults: FakeFaultsSchema.parse({}),
       mockDelayMs: 0,
     });
     const idea = 'An old sailor looks at the sea and says "The storm took everything, but not my name."';
@@ -68,7 +77,7 @@ await runCli(async () => {
       `${o.durationS.toFixed(2)} s, ${o.width}x${o.height}, ${o.label}`,
     );
 
-    // 3. Mux: voice present while it speaks, silence after it (the clips carry a 1 kHz tone).
+    // 3. The mix: the voice is a 440 Hz tone, the clips carry a 1 kHz tone.
     const state = await rt.workflow.getWorkflowRunById(outcome.runId);
     const steps = (state?.steps ?? {}) as Record<string, { output?: unknown }>;
     const assembled = steps.assemble?.output as {
@@ -76,24 +85,43 @@ await runCli(async () => {
       take: { durationS: number };
     };
     const voiceEnd = assembled.timeline.leadInS + assembled.take.durationS;
-    const during = await audioLevelsDb(
-      o.finalPath,
-      assembled.timeline.leadInS + 0.3,
-      Math.max(0.5, assembled.take.durationS - 0.6),
-    );
-    const tail = await audioLevelsDb(
-      o.finalPath,
-      voiceEnd + 0.3,
-      Math.max(0.3, assembled.timeline.totalS - voiceEnd - 0.5),
-    );
-    check('voiceover is in the final audio', during.meanDb > -35, `mean ${during.meanDb} dB while it speaks`);
+    const during = (hz: number) =>
+      audioLevelsDb(
+        o.finalPath,
+        assembled.timeline.leadInS + 0.3,
+        Math.max(0.5, assembled.take.durationS - 0.6),
+        hz,
+      );
+    const after = (hz: number) =>
+      audioLevelsDb(
+        o.finalPath,
+        voiceEnd + 0.4,
+        Math.max(0.3, assembled.timeline.totalS - voiceEnd - 0.8),
+        hz,
+      );
+    const voice = (await during(440)).meanDb;
+    const voiceGone = (await after(440)).meanDb;
+    const bg = (await after(1000)).meanDb;
+    const bgUnderVoice = (await during(1000)).meanDb;
+    check('voiceover is in the final audio', voice > -35, `mean ${voice} dB while it speaks`);
     check(
-      "the clips' own audio is dropped",
-      tail.maxDb < -60,
-      `max ${tail.maxDb} dB after the voiceover ends`,
+      "the clips' own sound fills the rest",
+      bg > -40 && bg < voice - 3 && voiceGone < -50,
+      `mean ${bg} dB after the voiceover ends`,
+    );
+    const duck = bg - bgUnderVoice;
+    check(
+      "the clips' own sound keeps its level under the voice",
+      Math.abs(duck - config.BACKGROUND_DUCK_DB) < 2,
+      `${bgUnderVoice} dB under it, ${bg} dB after it`,
     );
 
     // 4. Subtitle burn-in on a black clip.
+    const settings = runSettingsFrom(
+      config,
+      { review: false, subtitles: false, reuseGenerations: false },
+      'mock',
+    );
     const media = path.join(dir, 'media');
     const blank = path.join(media, 'blank.mp4');
     const tone = path.join(media, 'tone.mp3');
@@ -106,8 +134,10 @@ await runCli(async () => {
     );
     const subbed = path.join(media, 'subbed.mp4');
     await assembleFinal({
-      shots: [{ path: blank, durationS: 8 }],
+      shots: [{ path: blank, durationS: 8, useSound: false }],
       voicePath: tone,
+      voiceDurationS: 4,
+      levels: settings.audio,
       leadInS: 0.5,
       totalS: 8,
       subtitlesPath: ass,
@@ -130,8 +160,10 @@ await runCli(async () => {
     const clip = path.join(media, 'clip.mp4');
     await makeTestVideo(clip, { durationS: 8, width: 360, height: 640 });
     await assembleFinal({
-      shots: [{ path: clip, durationS: 8 }],
+      shots: [{ path: clip, durationS: 8, useSound: false }],
       voicePath: tone,
+      voiceDurationS: 4,
+      levels: settings.audio,
       leadInS: 0,
       totalS: 8,
       width: 1080,
@@ -139,11 +171,6 @@ await runCli(async () => {
       fps: 30,
       out: short,
     });
-    const settings = runSettingsFrom(
-      config,
-      { review: false, subtitles: false, reuseGenerations: false },
-      'mock',
-    );
     const ctx = { runId: 'smoke', runDir: media, idea: '', ideaHash: '', settings };
     // Pretend the take was 10 s long: the 8 s file must fail "audio covers the take".
     const bad = await finalChecks({
@@ -153,6 +180,12 @@ await runCli(async () => {
       ctx,
     });
     const caught = bad.find((c) => c.name === 'audio covers the take');
+    const left = await audioLevelsDb(short, 4.3, 3.4);
+    check(
+      "a clip's sound can be left out",
+      left.maxDb < -60,
+      `max ${left.maxDb} dB after the voiceover ends`,
+    );
     check('qc_final catches a cut-off voiceover', caught?.ok === false, caught?.detail ?? 'check missing');
 
     await rt.close();

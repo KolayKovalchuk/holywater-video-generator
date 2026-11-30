@@ -18,15 +18,15 @@ import {
 } from '../schemas.ts';
 
 /**
- * assemble (FFmpeg, ADR 0012, 0013): re-encode and join the shots, replace the audio with the
- * verified take, burn in subtitles (text from the line, timing from the take's STT words).
+ * assemble (FFmpeg, ADR 0012, 0013, 0016): re-encode and join the shots, put the verified take over
+ * the shots' own sound, burn in subtitles (text from the line, timing from the take's STT words).
  * qc_final: probe checks on final.mp4 only; no paid call, no regeneration; a failed check fails the run.
  */
 
 export function createAssembleStep(deps: PipelineDeps) {
   return createStep({
     id: 'assemble',
-    description: 'Join the shots, swap in the verified voiceover, burn in subtitles',
+    description: 'Join the shots, mix in the verified voiceover, burn in subtitles',
     inputSchema: z.array(ShotDoneSchema),
     outputSchema: AssembledSchema,
     execute: async ({ inputData, getStepResultAsync }) => {
@@ -46,10 +46,12 @@ export function createAssembleStep(deps: PipelineDeps) {
       }
       const finalPath = runPaths.final(ctx.runDir);
       await assembleFinal({
-        shots: shots.map((s) => ({ path: s.file, durationS: s.plannedS })),
+        shots: shots.map((s) => ({ path: s.file, durationS: s.plannedS, useSound: s.useSound })),
         voicePath: take.audioPath,
+        voiceDurationS: take.durationS,
         leadInS: timeline.leadInS,
         totalS: timeline.totalS,
+        levels: ctx.settings.audio,
         subtitlesPath,
         width: output.width,
         height: output.height,

@@ -17,7 +17,7 @@ description: Run real (paid) pipeline runs, the eval set, the LLM comparison and
 | Command | Spends |
 | --- | --- |
 | `pnpm acceptance:stt` | TTS of ~8 short texts, STT ×2 models |
-| `pnpm generate "<idea>"` (360p) | LLM + TTS + STT + 8–30 s of video |
+| `pnpm generate "<idea>"` (360p) | LLM + TTS + STT (the take, and each clip) + 8–30 s of video |
 | `pnpm generate --resolution 1080p "<idea>"` | same at 1080p |
 | `pnpm eval --label <name>` (8 ideas, 360p) | 8 full runs |
 | `pnpm eval --script-only --label <name>` | 8 LLM calls |

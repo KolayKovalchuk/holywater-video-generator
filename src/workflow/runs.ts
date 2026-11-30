@@ -77,8 +77,10 @@ function cappedLoop(step: string | undefined, error: string): 'script' | 'voiceo
   return null;
 }
 
+/** A lost clip check stops nothing (the shot is silent), so it must not make a resume need `--retry`. */
 async function hasUnconfirmed(rt: Runtime, runId: string): Promise<boolean> {
-  return (await rt.jobs.listByRun(runId)).some((r) => r.status === 'unconfirmed');
+  const rows = await rt.jobs.listByRun(runId);
+  return rows.some((r) => r.status === 'unconfirmed' && r.stage !== 'verify_clip_audio');
 }
 
 async function failedOutcome(

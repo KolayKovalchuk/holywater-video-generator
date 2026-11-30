@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ConfigError, TransientError } from '../src/core/errors.ts';
+import {
+  ConfigError,
+  SubmitRejectedError,
+  SubmitUnconfirmedError,
+  TransientError,
+} from '../src/core/errors.ts';
 import { createMockLlm } from '../src/providers/llm/mock-llm.ts';
 import { resumeRun, reviewRun, startRun } from '../src/workflow/runs.ts';
 import type { Runtime } from '../src/workflow/runtime.ts';
@@ -210,6 +215,85 @@ describe('resuming failed runs', () => {
     expect((await rows(out.runId, 'script')).map((x) => [x.attempt, x.status])).toEqual([[1, 'done']]);
   });
 
+  // ---------- verify_clip_audio (ADR 0016): the second STT job of a run ----------
+
+  const secondSubmit = (error: () => Error) => {
+    let n = 0;
+    return () => (++n >= 2 ? error() : null);
+  };
+
+  it.each([
+    ['a wrong key', () => new ConfigError('HTTP 401')],
+    ['an outage', () => new TransientError('fetch failed: ENOTFOUND')],
+  ])(
+    '%s at the clip check fails the run; resume asks again and pays for no second clip',
+    async (_, error) => {
+      const r = await open();
+      breakSubmit(r, 'stt', secondSubmit(error));
+      const out = await startRun(r, IDEA_QUOTED, NO_REVIEW_OPTS);
+      expect(out).toMatchObject({ status: 'failed', next: 'resume' });
+      await open();
+      expect((await resumeRun(rt!, out.runId)).status).toBe('done');
+      expect(await rows(out.runId, 'video')).toHaveLength(1);
+      expect((await rows(out.runId, 'verify_clip_audio')).map((x) => [x.attempt, x.status])).toEqual([
+        [1, 'done'],
+      ]);
+    },
+    30_000,
+  );
+
+  it.each([
+    ['a refused request', () => new SubmitRejectedError('HTTP 422'), 'not_submitted'],
+    ['a lost reply', () => new SubmitUnconfirmedError('HTTP 502'), 'unconfirmed'],
+    ['an unknown error', () => new Error('strange'), 'unconfirmed'],
+  ])('%s at the clip check only leaves the sound out', async (_, error, status) => {
+    const r = await open();
+    breakSubmit(r, 'stt', secondSubmit(error));
+    const out = await startRun(r, IDEA_QUOTED, NO_REVIEW_OPTS);
+    expect(out.status).toBe('done');
+    expect((await rows(out.runId, 'verify_clip_audio')).map((x) => x.status)).toEqual([status]);
+  });
+
+  it.each([
+    ['a job that never ends', { status: async () => 'pending' }, 'submitted'],
+    [
+      'an answer that cannot be read',
+      {
+        result: async () => {
+          throw new Error('invalid output');
+        },
+      },
+      'submitted',
+    ],
+  ] as const)('%s at the clip check only leaves the sound out', async (_, broken, status) => {
+    const r = await open({ env: { STT_TIMEOUT_MS: '300' } });
+    const providers = r.deps.providers as unknown as Record<string, (m: string) => Record<string, unknown>>;
+    const original = providers.stt!.bind(providers);
+    let n = 0;
+    providers.stt = (model) => (++n >= 2 ? { ...original(model), ...broken } : original(model));
+    const out = await startRun(r, IDEA_QUOTED, NO_REVIEW_OPTS);
+    expect(out.status).toBe('done');
+    expect((await rows(out.runId, 'verify_clip_audio')).map((x) => x.status)).toEqual([status]);
+  });
+
+  it('a lost reply at the clip check does not block a plain resume after another failure', async () => {
+    const r = await open({ env: { SHOT_CONCURRENCY: '1' } });
+    let n = 0;
+    const stt = breakSubmit(r, 'stt', () => (++n >= 2 ? new SubmitUnconfirmedError('HTTP 502') : null));
+    let v = 0;
+    breakSubmit(r, 'video', () => (++v >= 2 ? new ConfigError('HTTP 401') : null));
+    const out = await startRun(r, LONG_IDEA, NO_REVIEW_OPTS);
+    expect(out).toMatchObject({ status: 'failed', next: 'resume' });
+    expect(stt.accepted).toBe(1);
+    await open({ env: { SHOT_CONCURRENCY: '1' } });
+    expect((await resumeRun(rt!, out.runId)).status).toBe('done');
+    // The lost one is not sent again; the second shot is checked as usual.
+    expect((await rows(out.runId, 'verify_clip_audio')).map((x) => x.status)).toEqual([
+      'unconfirmed',
+      'done',
+    ]);
+  });
+
   // ---------- a loop that fails partway continues from its current state ----------
 
   it('resume remembers a human "regenerate" when the next submit fails', async () => {
@@ -276,7 +360,8 @@ describe('resuming failed runs', () => {
       expect(second.accepted).toBe(0);
 
       expect((await resumeRun(rt!, out.runId, { retry: true })).status).toBe('done');
-      expect(second.accepted).toBe(1);
+      // One submit of the lost job; for STT also the clip check, which had not run yet.
+      expect(second.accepted).toBe(kind === 'stt' ? 2 : 1);
       const stage = kind === 'stt' ? 'verify_audio' : kind;
       const [row] = await rows(out.runId, stage);
       expect(row).toMatchObject({ attempt: 1, status: 'done' });

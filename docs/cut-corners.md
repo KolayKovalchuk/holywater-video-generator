@@ -31,6 +31,7 @@ How the output is checked, by machines and by people.
 | – | No VLM check of shots: `qc_video` checks only length, 9:16 and the streams | High | M | A paid call per shot and a judge prompt to tune, for a check nobody has calibrated yet. A person watches the final videos before they are shared | A VLM scores a few frames per shot against the shot prompt. A low score regenerates that shot, and the scores go in the eval report | |
 | – | No moderation of the input idea | High | M | One user writing their own ideas. The LLM and video providers still apply their own safety filters | A moderation stage before any paid call: a classifier or LLM checks the idea and the generated prompts, stops on a policy hit and logs it | |
 | – | Small eval set (6–8 ideas) | Medium | L | Cost and time | A versioned set of 50+ ideas, regression runs in CI, a human rating panel | |
+| – | A clip's sound is checked for words only, and is used whole or not at all | Medium | M | | | [0016](adr/0016-clip-sound-under-the-voiceover.md) |
 | – | One fixed strictness for the STT check: the normalised transcript must match the line exactly | Medium | S | The task requires the line word for word, and one fixed rule is the simplest to build and test | Strictness set in config, per project or per line: for example exact, ignore filler words, or allow up to N word edits. Each level is compared in the eval report by its false-failure and false-pass rates | |
 
 ### Infrastructure and operations

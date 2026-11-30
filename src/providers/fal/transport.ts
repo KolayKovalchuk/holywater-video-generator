@@ -22,6 +22,10 @@ export type MockContext = {
   speechFault?: 'drop' | 'swap' | 'add' | undefined;
   /** For video mocks: return a 16:9 clip, to test the qc_video regenerate loop. */
   wrongAspect?: boolean;
+  /** For video mocks: words that can be heard in the clip, to test verify_clip_audio. */
+  clipSpeech?: string | undefined;
+  /** For video mocks: a clip with no audio track. */
+  silentClip?: boolean;
 };
 
 /** Returns a raw output in the model's own format, as fal would. */

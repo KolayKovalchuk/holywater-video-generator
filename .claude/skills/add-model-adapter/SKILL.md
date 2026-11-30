@@ -34,7 +34,8 @@ A model is one **spec** file plus one **mock** file, registered by config key. S
 ## Hard rules (CLAUDE.md)
 
 - STT requests carry the audio URL and fixed settings only: never the line, no `prompt`, `context` or `keyterms`. Language set, audio-event tags off. `test/providers.test.ts` checks this for every STT spec.
-- Video: turn audio off if the schema has a switch (`generate_audio: false`). If it has none, say so in the doc comment; `assemble` drops it anyway.
+- Video: turn audio on if the schema has a switch (`generate_audio: true`, ADR 0016). If it has none, say so in the doc comment.
+- A video mock must also honour `ctx.clipSpeech` and `ctx.silentClip`.
 - Model IDs and settings are config, never hard-coded in a stage.
 
 ## LLM models

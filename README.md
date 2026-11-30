@@ -3,7 +3,7 @@
 A proof-of-concept video generator. It takes a 1–3 sentence idea and makes one 8–30 s vertical (9:16) video of 1–2 shots, in which a line from the idea is spoken word for word.
 
 - The text in double quotes is the spoken line. With no quotes, the whole idea is spoken.
-- The line is a TTS voiceover, checked word for word by speech-to-text before any video is generated. The shots are text-to-video, sized to the voiceover. FFmpeg joins them, swaps in the verified voiceover and burns in the line as subtitles.
+- The line is a TTS voiceover, checked word for word by speech-to-text before any video is generated. The shots are text-to-video, sized to the voiceover. FFmpeg joins them, mixes the verified voiceover over the clips' own sound (left out if speech-to-text hears words in it) and burns in the line as subtitles.
 - Every paid call is recorded with its status and latency, and a killed run resumes without paying twice.
 
 How it is built: [docs/architecture.md](docs/architecture.md). Why: [docs/adr/](docs/adr/). Shortcuts: [docs/cut-corners.md](docs/cut-corners.md).
@@ -26,7 +26,7 @@ Keys in `.env`:
 | `FAL_KEY` | video (Gemini Omni Flash 1.2), TTS (MiniMax Speech-02 HD) and STT (ElevenLabs Scribe), all through fal |
 | `LLM_API_KEY` | the script LLM: an Anthropic key for the default Claude Haiku 5.5, or the key of the provider in `LLM_MODEL` |
 
-Every other setting has a default; see [.env.example](.env.example).
+Every other setting has a default; see [.env.example](.env.example). The sound levels of the mix are there too (`VOICE_LUFS`, `BACKGROUND_LUFS`, `BACKGROUND_DUCK_DB`).
 
 ## Make a video
 

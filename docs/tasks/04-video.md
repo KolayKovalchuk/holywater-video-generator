@@ -8,7 +8,7 @@ The verified voiceover's length sets 1–2 shots; each shot is generated and pro
 - [ADR 0005](../adr/0005-video-provider-fal.md), [ADR 0006](../adr/0006-video-models.md), [ADR 0007](../adr/0007-voiceover-separate-tts.md).
 
 ## Constraints
-- Video prompts never contain the line and ask for no dialogue. Audio off where the model allows it.
+- Video prompts never contain the line and ask for no dialogue. They ask for ambient sound only ([ADR 0016](../adr/0016-clip-sound-under-the-voiceover.md)). Each accepted clip's own audio is checked by STT.
 - Shots run with `.foreach()` over a nested workflow that throws only after its own tries run out.
 - The `request_id` resume rule of `generateOnce`.
 

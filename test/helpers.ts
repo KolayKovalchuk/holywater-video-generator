@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { type AppConfig, loadConfig, type RunOptions } from '../src/config/config.ts';
 import { silentLogger } from '../src/core/logger.ts';
-import type { FakeFaults } from '../src/providers/fal/fake-transport.ts';
+import { type FakeFaults, FakeFaultsSchema } from '../src/providers/fal/fake-transport.ts';
 import type { LlmProvider } from '../src/providers/types.ts';
 import { createRuntime, type Runtime } from '../src/workflow/runtime.ts';
 
@@ -39,7 +39,7 @@ export async function mockRuntime(
     config: testConfig(runsDir, opts.env),
     mode: 'mock',
     logger: silentLogger,
-    faults: { failJobs: {}, speech: {}, wrongAspect: {}, ...opts.faults },
+    faults: FakeFaultsSchema.parse(opts.faults ?? {}),
     mockDelayMs: opts.delayMs ?? 0,
     ...(opts.llm ? { mockLlm: opts.llm } : {}),
   });

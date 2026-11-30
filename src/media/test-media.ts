@@ -6,13 +6,15 @@ import { runFfmpeg } from './ffmpeg.ts';
  * Offline test media, made with the same FFmpeg, for mocks and `pnpm smoke` (ADR 0012).
  */
 
-/** A test-pattern clip with its own tone track (the pipeline must drop that track). */
+/** A test-pattern clip with its own tone track, or with no audio track (`toneHz: null`). */
 export async function makeTestVideo(
   out: string,
-  opts: { durationS: number; width: number; height: number; fps?: number; toneHz?: number },
+  opts: { durationS: number; width: number; height: number; fps?: number; toneHz?: number | null },
 ): Promise<void> {
   await mkdir(path.dirname(out), { recursive: true });
   const fps = opts.fps ?? 24;
+  const toneHz = opts.toneHz === undefined ? 1000 : opts.toneHz;
+  const tone = `sine=frequency=${toneHz}:sample_rate=48000:duration=${opts.durationS}`;
   await runFfmpeg(
     [
       '-y',
@@ -20,10 +22,7 @@ export async function makeTestVideo(
       'lavfi',
       '-i',
       `testsrc2=size=${opts.width}x${opts.height}:rate=${fps}:duration=${opts.durationS}`,
-      '-f',
-      'lavfi',
-      '-i',
-      `sine=frequency=${opts.toneHz ?? 1000}:sample_rate=48000:duration=${opts.durationS}`,
+      ...(toneHz === null ? [] : ['-f', 'lavfi', '-i', tone]),
       '-c:v',
       'libx264',
       '-preset',

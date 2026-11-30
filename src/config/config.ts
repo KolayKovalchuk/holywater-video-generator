@@ -12,6 +12,7 @@ import { z } from 'zod';
 
 const num = (fallback: number) => z.coerce.number().finite().default(fallback);
 const int = (fallback: number) => z.coerce.number().int().default(fallback);
+const level = (fallback: number) => z.coerce.number().min(-70).max(-5).default(fallback);
 const bool = (fallback: boolean) =>
   z
     .enum(['true', 'false', '1', '0'])
@@ -59,6 +60,11 @@ export const EnvSchema = z.object({
   OUTPUT_WIDTH: int(1080),
   OUTPUT_HEIGHT: int(1920),
   OUTPUT_FPS: int(30),
+
+  // Assemble: sound levels of the mix (ADR 0016). The LUFS range is what FFmpeg's loudnorm takes.
+  VOICE_LUFS: level(-16),
+  BACKGROUND_LUFS: level(-24),
+  BACKGROUND_DUCK_DB: z.coerce.number().min(0).max(60).default(0),
 
   // Timeouts, in milliseconds.
   LLM_TIMEOUT_MS: int(60_000),
@@ -143,6 +149,7 @@ export const RunSettingsSchema = z.object({
     aspectTolerance: z.number(),
   }),
   output: z.object({ width: z.number().int(), height: z.number().int(), fps: z.number().int() }),
+  audio: z.object({ voiceLufs: z.number(), backgroundLufs: z.number(), backgroundDuckDb: z.number() }),
   pollIntervalMs: z.number().int(),
   options: RunOptionsSchema,
   /** `mock` runs use the offline mocks; resume and review reopen a run in the mode it started in. */
@@ -188,6 +195,11 @@ export function runSettingsFrom(
       aspectTolerance: config.ASPECT_TOLERANCE,
     },
     output: { width: config.OUTPUT_WIDTH, height: config.OUTPUT_HEIGHT, fps: config.OUTPUT_FPS },
+    audio: {
+      voiceLufs: config.VOICE_LUFS,
+      backgroundLufs: config.BACKGROUND_LUFS,
+      backgroundDuckDb: config.BACKGROUND_DUCK_DB,
+    },
     pollIntervalMs: config.POLL_INTERVAL_MS,
     options,
   };

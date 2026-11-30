@@ -24,12 +24,14 @@ flowchart TD
   plan_shots --> video["video, per shot, in parallel"]
   video --> qc_video
   qc_video -- "fail, under the cap: this shot only" --> video
-  qc_video --> assemble --> qc_final --> final([runs/runId/final.mp4])
+  qc_video -- pass --> verify_clip_audio
+  verify_clip_audio -- "no words: use the clip's sound; else leave it out" --> assemble --> qc_final --> final([runs/runId/final.mp4])
 
   llm["LlmProvider: Claude Haiku 5.5 via Mastra's model router"] -.-> script
   fal["fal queue: TTS, STT, video providers"] -.-> tts
   fal -.-> verify_audio
   fal -.-> video
+  fal -.-> verify_clip_audio
   db[("runs/mastra.db: Mastra snapshots, generation_jobs, verify_decisions")]
   files[("runs/runId/: media files")]
 ```
@@ -43,7 +45,7 @@ The pipeline is one Mastra workflow with one step per stage. Each step has typed
 ingest → parse_line
 → dountil(script) → script_result
 → voiceover_start → dountil(round: dountil(take: tts → verify_audio) → review) → voiceover_result
-→ plan_shots → foreach(shot: dountil(attempt: video → qc_video) → shot_result, concurrency 2)
+→ plan_shots → foreach(shot: dountil(attempt: video → qc_video) → verify_clip_audio → shot_result, concurrency 2)
 → assemble → qc_final
 ```
 
@@ -106,7 +108,7 @@ Output: an array of `ShotStateSchema`, one per shot. The verified take's probed 
 - The total is at least 8 s; a short line gets a longer silent tail.
 - A total over 15 s gets 2 shots of equal length; otherwise 1 shot.
 - Each shot asks the model for the next whole second at or above its planned length; `assemble` cuts it to the planned length.
-- The video prompt is the shared description, the shot prompt and a fixed "no dialogue, no on-screen text" sentence. It never contains the line; the step checks the written part, since the fixed sentence can share words with a short line ("No.").
+- The video prompt is the shared description, the shot prompt and fixed sentences: no dialogue, ambient sound only, no on-screen text. It never contains the line; the step checks the written part, since the fixed sentences can share words with a short line ("No.").
 
 ### `video` — Video provider
 fal client, per-model mappers and config selection: [ADR 0005](adr/0005-video-provider-fal.md). Which models are used for dev and final runs: [ADR 0006](adr/0006-video-models.md). The stage calls fal only through `VideoProvider`, never the fal client directly.
@@ -118,17 +120,22 @@ Resume rule:
 - On resume, a shot with a `request_id` and no downloaded file is polled and fetched by that `request_id`. It is never resubmitted.
 - A shot is resubmitted only if fal reports the job failed or expired: that attempt's row is marked, and the shot's loop makes a new attempt (a new row).
 
-Audio: requests set audio off where the model allows it. Why the video's audio is never used, and where it is dropped: [ADR 0007](adr/0007-voiceover-separate-tts.md).
+Audio: every clip is requested with its own sound. Why, and when it is used: [ADR 0016](adr/0016-clip-sound-under-the-voiceover.md).
 
 Latency is recorded in `generation_jobs`, one row per attempt, so totals per shot and per run are queries.
 
 ### `qc_video` — probe
 Probes the downloaded clip through the `media` module and checks: a video stream, length at least the planned length minus `DURATION_TOLERANCE_S` (0.3 s), and 9:16 within `ASPECT_TOLERANCE` (0.02). A failure regenerates that shot only, up to `VIDEO_MAX_ATTEMPTS` (3) attempts per shot, then `shot_result` fails the run with every attempt's problem. There is no VLM check ([cut corners](cut-corners.md)).
 
+### `verify_clip_audio` — STT provider
+Runs once per shot, after `qc_video` accepted a clip and before `shot_result`. What it decides and why: [ADR 0016](adr/0016-clip-sound-under-the-voiceover.md). It sends the clip's URL through `SttProvider` and normalises the transcript as `verify_audio` does; any token left sets `useSound` to false in `ShotDoneSchema`, and the log shows what was heard. Its `generation_jobs` row has the shot and the number of the accepted video attempt. It writes no `verify_decisions` row: those are verdicts on voiceover takes.
+
 ### `assemble` — FFmpeg
 Where FFmpeg comes from, how media is probed, the start check and the re-encode rule: [ADR 0012](adr/0012-assembly-ffmpeg-cli.md). `assemble`, `qc_video` and `qc_final` call FFmpeg and the probe only through the `media` module ([`src/media/`](../src/media/)), never through a child process or node-av of their own.
 
-One FFmpeg pass ([`src/media/assemble.ts`](../src/media/assemble.ts)): each shot is re-encoded, scaled and cropped to 1080×1920 at 30 fps, padded by cloning its last frame if it runs short, and cut to its planned length; the shots are joined with the concat filter; the verified take is loudness-normalised (EBU R128, −16 LUFS), delayed by the lead-in and padded with silence to the end. Only the take is mapped as audio. Output `AssembledSchema`.
+One FFmpeg pass ([`src/media/assemble.ts`](../src/media/assemble.ts)): each shot is re-encoded, scaled and cropped to 1080×1920 at 30 fps, padded by cloning its last frame if it runs short, and cut to its planned length; the shots are joined with the concat filter; the verified take is loudness-normalised (EBU R128), delayed by the lead-in and padded with silence to the end. Output `AssembledSchema`.
+
+Under it goes the sound of every shot with `useSound` ([ADR 0016](adr/0016-clip-sound-under-the-voiceover.md)): loudness-normalised, cut to the planned length, faded over 0.2 s at both ends, and joined. `BACKGROUND_DUCK_DB` lowers it while the voice speaks, with a 0.2 s ramp on each side; at the default 0 it keeps its level. A shot without it is silent there. If no shot has it, the take is the only audio mapped. Levels: `VOICE_LUFS`, `BACKGROUND_LUFS` and `BACKGROUND_DUCK_DB`, frozen into the run's settings like the rest, so a change applies to new runs. To remix a finished video, run the same idea with `--reuse-generations`.
 
 What `qc_final` checks, and subtitles on by default: [ADR 0013](adr/0013-final-probe-check-and-subtitles.md). Subtitle cues ([`src/text/subtitle-timing.ts`](../src/text/subtitle-timing.ts)) group the line's words into cues of at most 5 words or 26 characters, breaking at sentence ends and commas. The line's words are matched to the transcript's words with the same alignment `verify_audio` uses; a word with no timing shares the gap between its neighbours. The ASS file goes to `work/subtitles.ass`.
 
@@ -139,7 +146,7 @@ Output `RunOutputSchema`. Runs the checks of [ADR 0013](adr/0013-final-probe-che
 
 Each model is one spec in `src/providers/<tts|stt|video>/`: its fal endpoint, input mapper, output mapper and mock, with the model's fal OpenAPI schema saved next to it in `openapi/`. A test checks every mapper's output against that schema. Config picks a spec by key (`TTS_MODEL`, `STT_MODEL`, `VIDEO_MODEL`); `LLM_MODEL` is a Mastra model router string.
 
-`--mock` swaps the fal transport for an offline fake that runs each model's mock: the real mappers still run. Mock jobs are recorded as `mock:<model>`, so they never mix with paid jobs. A mock TTS take is a tone with a sidecar file holding the words it "speaks"; the mock STT "hears" it by reading that sidecar from the audio URL, so the STT request still carries only the URL.
+`--mock` swaps the fal transport for an offline fake that runs each model's mock: the real mappers still run. Mock jobs are recorded as `mock:<model>`, so they never mix with paid jobs. A mock TTS take is a tone with a sidecar file holding the words it "speaks", and a mock clip has a sidecar too (empty unless a test fills it); the mock STT "hears" either by reading the sidecar from the audio URL, so the STT request still carries only the URL.
 
 ## Run folder
 `runs/<runId>/` holds the run's media files:
@@ -162,9 +169,9 @@ Downloads go to a `.part` file first and are skipped when the file is already th
   | --- | --- |
   | `id` | row ID (UUID) |
   | `run_id` | top-level Mastra run ID |
-  | `stage` | `script`, `tts`, `verify_audio` or `video` |
-  | `shot_index` | 0-based shot, for video; null otherwise |
-  | `attempt` | 1-based try within the stage (and shot) |
+  | `stage` | `script`, `tts`, `verify_audio`, `video` or `verify_clip_audio` |
+  | `shot_index` | 0-based shot, for `video` and `verify_clip_audio`; null otherwise |
+  | `attempt` | 1-based try within the stage (and shot); for `verify_clip_audio`, the video attempt it checked |
   | `provider_kind` | `llm`, `tts`, `stt` or `video` |
   | `model` | config key or model string; `mock:<key>` for mock runs |
   | `idempotency_key` | unique: hash of run, stage, shot, attempt, model and the mapped request |
@@ -191,8 +198,8 @@ Downloads go to a `.part` file first and are skipped when the file is already th
 | `ingest` | empty, over 1,000 characters, or over 3 sentences | fail fast; the CLI exits 2 before starting | 0 |
 | `parse_line` | empty line | fail | 0 |
 | `script` | schema failure, refusal, `[LINE]` or the line in the output | new attempt with the problem as feedback | 3 attempts, then fail |
-| `tts`, `verify_audio`, `video` | 429 or no connection on a submit; network error, 429 or 5xx while polling or fetching | retry with exponential backoff in `generateOnce` | 3 retries |
-| any paid call | wrong key, refused request, or no connection, before a job exists | fail the run; the attempt is not used up | `pnpm resume` |
+| `tts`, `verify_audio`, `video`, `verify_clip_audio` | 429 or no connection on a submit; network error, 429 or 5xx while polling or fetching | retry with exponential backoff in `generateOnce` | 3 retries |
+| any paid call | wrong key, refused request, or no connection, before a job exists (a refused request: not at `verify_clip_audio`) | fail the run; the attempt is not used up | `pnpm resume` |
 | `tts`, `verify_audio`, `video` | the reply to a submit is lost | fail the run; the row is `unconfirmed` | `pnpm resume --retry` |
 | `tts` | fal reports the job failed or expired | counts as a failed try; the next take is made | within `VERIFY_MAX_TRIES` |
 | `verify_audio` | fal reports the job failed or expired | the take stays unverified (a human can still approve it at the cap) | within `VERIFY_MAX_TRIES` |
@@ -200,7 +207,9 @@ Downloads go to a `.part` file first and are skipped when the file is already th
 | `verify_audio` | transcript does not match | new take, same settings | `VERIFY_MAX_TRIES` = 2, then review or fail |
 | `video` | fal reports the job failed or expired | new attempt for that shot | 3 per shot, shared with `qc_video` |
 | `qc_video` | short, not 9:16, no video stream | regenerate that shot only | 3 per shot, then fail |
-| any paid call | no result within its timeout (LLM 60 s, TTS and STT 5 min, video 15 min) | fail the run; the job row stays `submitted` | `pnpm resume` polls it again |
+| any paid call except `verify_clip_audio` | no result within its timeout (LLM 60 s, TTS and STT 5 min, video 15 min) | fail the run; the job row stays `submitted` | `pnpm resume` polls it again |
+| `verify_clip_audio` | words heard | the clip's sound is left out | 0 |
+| `verify_clip_audio` | no verdict: the job failed or expired, the request was refused, the reply was lost, a timeout, an unreadable answer | the clip's sound is left out; an `unconfirmed` row does not make a resume need `--retry` | 0 |
 | `assemble` | FFmpeg error | fail with FFmpeg's stderr | 0 |
 | `qc_final` | any check | fail with the check report, no regeneration | 0 |
 | start | missing key, unknown model, FFmpeg missing or without `subtitles` | exit 2 before the run starts | 0 |

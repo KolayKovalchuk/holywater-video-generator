@@ -34,6 +34,7 @@ Add cases to `test/pipeline.test.ts` using `mockRuntime(dir, { faults })` from `
 - `faults.failJobs[endpointId] = [n]`: the n-th job to that endpoint fails.
 - `faults.speech['n'] = 'drop' | 'swap' | 'add'`: the n-th TTS take speaks a changed line.
 - `faults.wrongAspect[endpointId] = [n]`: the n-th clip is 16:9.
+- `faults.clipSpeech[endpointId]['n'] = 'words'`: words can be heard in the n-th clip. `faults.silentClip[endpointId] = [n]`: the n-th clip has no audio track.
 Indices count across the mock folder, so use a fresh temp dir per test. Assert on `generation_jobs` rows (`rt.jobs.listByRun`) and `verify_decisions`, not on logs. If the change touches resume, extend `test/crash-resume.test.ts`.
 
 ## Then

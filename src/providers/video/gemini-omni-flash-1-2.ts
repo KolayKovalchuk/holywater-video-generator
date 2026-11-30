@@ -5,7 +5,7 @@ import { geminiOmniFlash12Mock } from './gemini-omni-flash-1-2.mock.ts';
 
 /**
  * Gemini Omni Flash 1.2 text-to-video on fal (ADR 0006). Schema: ./openapi/gemini-omni-flash-1.2.json.
- * The endpoint has no audio switch, so the clip always has its own audio; `assemble` drops it.
+ * The endpoint has no audio switch: the clip always has its own sound (ADR 0016).
  */
 
 export const GeminiOmniFlashInputSchema = z

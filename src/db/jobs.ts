@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { type Db, nowIso } from './db.ts';
 
-export const STAGES = ['script', 'tts', 'verify_audio', 'video'] as const;
+export const STAGES = ['script', 'tts', 'verify_audio', 'video', 'verify_clip_audio'] as const;
 export type JobStage = (typeof STAGES)[number];
 export type ProviderKind = 'llm' | 'tts' | 'stt' | 'video';
 

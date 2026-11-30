@@ -1,5 +1,5 @@
 # 0007 — The line is a separate TTS voiceover, not speech from the video model
-Status: Accepted
+Status: Partly superseded by [0016](0016-clip-sound-under-the-voiceover.md)
 Date: 2026-11-29
 Supersedes [0002](0002-voiceover-no-lip-sync.md).
 ## Context

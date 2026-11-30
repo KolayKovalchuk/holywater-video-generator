@@ -83,9 +83,9 @@ describe('STT requests never carry the line (ADR 0010)', () => {
   }
 });
 
-describe('video requests turn audio off where the model allows it', () => {
-  it('seedance-2 sends generate_audio: false', () => {
-    expect(VIDEO_MODELS['seedance-2']!.toInput(videoReqs[0]!)).toMatchObject({ generate_audio: false });
+describe('video requests ask for the sound of the clip (ADR 0016)', () => {
+  it('seedance-2 sends generate_audio: true', () => {
+    expect(VIDEO_MODELS['seedance-2']!.toInput(videoReqs[0]!)).toMatchObject({ generate_audio: true });
   });
   it('gemini-omni-flash-1.2 has no audio switch in its schema', () => {
     const api = openapi('video', 'gemini-omni-flash-1.2');

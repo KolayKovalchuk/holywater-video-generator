@@ -47,7 +47,8 @@ One Mastra workflow, one step per stage, each step with zod input and output sch
 | `plan_shots` | Sizes the video to the verified voiceover: 1–2 shots | [0007](docs/adr/0007-voiceover-separate-tts.md) |
 | `video` | Text-to-video per shot, nested per-shot workflow via `.foreach()` | [0005](docs/adr/0005-video-provider-fal.md), [0006](docs/adr/0006-video-models.md) |
 | `qc_video` | Probe each shot: length, 9:16, streams | [0012](docs/adr/0012-assembly-ffmpeg-cli.md) |
-| `assemble` | Re-encode and join shots, replace audio with the verified take, burn in subtitles | [0012](docs/adr/0012-assembly-ffmpeg-cli.md), [0013](docs/adr/0013-final-probe-check-and-subtitles.md) |
+| `verify_clip_audio` | STT on each accepted clip's own audio: any word, or no verdict, leaves that clip's sound out | [0016](docs/adr/0016-clip-sound-under-the-voiceover.md) |
+| `assemble` | Re-encode and join shots, mix the verified take over the clips' own sound, burn in subtitles | [0012](docs/adr/0012-assembly-ffmpeg-cli.md), [0013](docs/adr/0013-final-probe-check-and-subtitles.md), [0016](docs/adr/0016-clip-sound-under-the-voiceover.md) |
 | `qc_final` | Probe the final file only | [0013](docs/adr/0013-final-probe-check-and-subtitles.md) |
 
 Fixed facts the stages depend on:
@@ -61,7 +62,9 @@ Fixed facts the stages depend on:
 The word-for-word guarantee:
 - No LLM picks or rewrites the line.
 - `script` replaces a quoted line with `[LINE]` before the LLM call. With no quotes the whole idea is the line, and the LLM sees it ([ADR 0014](docs/adr/0014-llm-sees-an-idea-without-quotes.md)). In both cases `script` fails the attempt if the output contains the line's text.
-- Video prompts never contain the line and ask for no dialogue. Video requests turn audio off where the model allows it, and `assemble` always drops the video's own audio, so the voiceover is the only audio input.
+- Video prompts never contain the line, and ask for no dialogue and for ambient sound only.
+- `assemble` uses a clip's own sound only if `verify_clip_audio` got an STT answer with no words in it. No verdict means no sound. It never regenerates a clip, and with no sound to use, the voiceover is the only audio input.
+- Sound levels are config (`VOICE_LUFS`, `BACKGROUND_LUFS`, `BACKGROUND_DUCK_DB`).
 - The STT request never contains the line: no prompt, context or keyword list. Language is set to English, audio-event tags are off, and the normaliser drops any non-word token.
 - Subtitle text comes from the input line, never the transcript. Timing comes from the verified take's STT word timings, matched with the same word diff `verify_audio` uses.
 - A take approved by a human is labelled "human-verified", never "STT-verified".
@@ -119,7 +122,7 @@ Config: every key and default is in [.env.example](.env.example) and validated i
 - `pnpm review <runId>` — shows the word diff and the take's path, then resumes with `approve`, `regenerate` or `fail` and an optional note.
 - `pnpm resume <runId>` — restarts an interrupted run, or re-runs a failed one from the failed step. `--retry` gives a loop that used up its tries a new set, and resubmits an `unconfirmed` job. It waits up to ~15 s for the run lease to expire, and explains why.
 - `pnpm eval` — runs the eval set (6–8 ideas) unattended.
-- `pnpm smoke` — offline check: FFmpeg runs and has the `subtitles` filter, makes test media, runs `assemble` and `qc_final`, burns a test subtitle and checks the mux. CI runs it with no FFmpeg setup step.
+- `pnpm smoke` — offline check: FFmpeg runs and has the `subtitles` filter, makes test media, runs `assemble` and `qc_final`, burns a test subtitle and checks the mix. CI runs it with no FFmpeg setup step.
 - `pnpm eval:compare <a.md> <b.md>` — compares two eval reports, recomputed from the database.
 - `pnpm acceptance:stt` — the STT acceptance check (paid, cents).
 - `pnpm check` — typecheck, lint, tests and smoke. Run it before every commit.
@@ -130,7 +133,7 @@ Config: every key and default is in [.env.example](.env.example) and validated i
 
 - Unit tests mock the provider interfaces, with no network. Each model gets one mock next to its mapper.
 - A test kills a run mid-step and resumes it. Write it before building any stage on the workflow.
-- Tests assert that a quoted line never reaches the LLM, that no line reaches a video prompt, and that no line appears in the STT request.
+- Tests assert that a quoted line never reaches the LLM, that no line reaches a video prompt, that no line appears in an STT request, and that the sound of a clip with words never reaches the final video.
 - Normaliser cases: digits against words ("25" and "twenty-five"), casing, punctuation, names, apostrophes, brackets.
 - A bug fix starts with a test that fails on the old code.
 - An acceptance check runs TTS on a test line with one word removed or swapped and checks it against the original. Any pass blocks the STT choice. The STT fallback is tested the same way.

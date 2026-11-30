@@ -13,12 +13,16 @@ import type { FalTransport, MockResponder } from './transport.ts';
  * - FAKE_FAL_DELAY_MS: how long a job stays pending (default 0).
  * - FAKE_FAL_FAULTS: JSON, e.g. {"failJobs":{"google/...":[1]},"speech":{"1":"drop"},"wrongAspect":{"google/...":[2]}}:
  *   fail the 1st job of that endpoint; make the 1st TTS take drop a word; make the 2nd video 16:9.
+ *   Also "clipSpeech":{"google/...":{"1":"hello"}}: words can be heard in the 1st video;
+ *   "silentClip":{"google/...":[1]}: the 1st video has no audio track.
  */
 
 export const FakeFaultsSchema = z.object({
   failJobs: z.record(z.string(), z.array(z.number().int())).default({}),
   speech: z.record(z.string(), z.enum(['drop', 'swap', 'add'])).default({}),
   wrongAspect: z.record(z.string(), z.array(z.number().int())).default({}),
+  clipSpeech: z.record(z.string(), z.record(z.string(), z.string())).default({}),
+  silentClip: z.record(z.string(), z.array(z.number().int())).default({}),
 });
 export type FakeFaults = z.infer<typeof FakeFaultsSchema>;
 
@@ -120,6 +124,8 @@ export function createFakeFalTransport(
         jobIndex: job.index,
         speechFault,
         wrongAspect,
+        clipSpeech: faults.clipSpeech[endpointId]?.[String(job.index)],
+        silentClip: faults.silentClip[endpointId]?.includes(job.index) ?? false,
       });
       await writeJob({ ...job, output });
       return output;

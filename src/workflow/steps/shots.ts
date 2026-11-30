@@ -1,13 +1,21 @@
 import { createStep, createWorkflow } from '@mastra/core/workflows';
 import { z } from 'zod';
 import type { RunSettings } from '../../config/config.ts';
-import { errorMessage, GenerationFailedError, StageError } from '../../core/errors.ts';
+import {
+  ConfigError,
+  errorMessage,
+  GenerationFailedError,
+  StageError,
+  TransientError,
+} from '../../core/errors.ts';
 import { round } from '../../core/time.ts';
 import { downloadTo } from '../../generation/download.ts';
 import { generateOnceQueued } from '../../generation/generate-once.ts';
 import { probeMedia } from '../../media/index.ts';
+import type { SttResult } from '../../providers/types.ts';
 import { leaksLine } from '../../text/leak.ts';
 import { parseLine } from '../../text/line.ts';
+import { normaliseText } from '../../text/normalise.ts';
 import type { PipelineDeps } from '../deps.ts';
 import { runPaths } from '../paths.ts';
 import {
@@ -21,12 +29,12 @@ import {
 } from '../schemas.ts';
 
 /**
- * Shot planning, video and qc_video (ADR 0005, 0006, 0007).
+ * Shot planning, video, qc_video and verify_clip_audio (ADR 0005, 0006, 0007, 0016).
  *
  * The verified voiceover's length sets the video's length: the shots cover a short lead-in, the
  * voiceover and a short tail, the total is at least MIN_VIDEO_S, and a total over MAX_CLIP_S
  * needs 2 shots. Each shot runs as a nested workflow:
- *   shot = dountil(attempt, ok || attempt >= VIDEO_MAX_ATTEMPTS) → shot_result
+ *   shot = dountil(attempt, ok || attempt >= VIDEO_MAX_ATTEMPTS) → verify_clip_audio → shot_result
  *   attempt = video → qc_video
  * so a failed shot regenerates alone, and the shot throws only after its own tries run out.
  */
@@ -51,11 +59,13 @@ export function writtenPrompt(script: Script, shotIndex: number): string {
   return `${script.characterAndSetting.trim()}\n\nShot: ${shot.trim()}`;
 }
 
-/** The prompt sent to the video model: shared description + shot + no-dialogue rule. Never the line. */
+/** The prompt sent to the video model: shared description + shot + the fixed rules. Never the line. */
 export function composeVideoPrompt(script: Script, shotIndex: number): string {
   return [
     writtenPrompt(script, shotIndex),
-    'Vertical 9:16 frame. No dialogue: nobody speaks or moves their lips. No on-screen text, captions or subtitles.',
+    'Vertical 9:16 frame. No dialogue: nobody speaks or moves their lips. ' +
+      'Sound: only the natural ambient sound of the place and the action. No voices, narration, singing or music. ' +
+      'No on-screen text, captions or subtitles.',
   ].join('\n\n');
 }
 
@@ -93,7 +103,9 @@ export function createPlanShotsStep(deps: PipelineDeps) {
           maxAttempts: ctx.settings.caps.videoMaxAttempts,
           ok: false,
           file: null,
+          videoUrl: null,
           info: null,
+          useSound: false,
           failures: [],
         } satisfies ShotState;
       });
@@ -139,7 +151,7 @@ export function createVideoStep(deps: PipelineDeps) {
         );
         const file = runPaths.shot(s.ctx.runDir, s.shotIndex, attempt);
         await downloadTo(result.videoUrl, file);
-        return { ...s, attempt, file, info: null };
+        return { ...s, attempt, file, videoUrl: result.videoUrl, info: null };
       } catch (error) {
         // fal reported the job failed or expired: this attempt failed, the loop may try again.
         if (!(error instanceof GenerationFailedError)) throw error;
@@ -149,6 +161,7 @@ export function createVideoStep(deps: PipelineDeps) {
           attempt,
           ok: false,
           file: null,
+          videoUrl: null,
           info: null,
           failures: [...s.failures, errorMessage(error)],
         };
@@ -203,6 +216,68 @@ export function createQcVideoStep(deps: PipelineDeps) {
   });
 }
 
+/**
+ * Listens to the accepted clip's own audio (ADR 0016). Its sound is used only if STT answers and
+ * hears no words; otherwise the shot is silent under the voiceover. It never regenerates a clip.
+ */
+export function createVerifyClipAudioStep(deps: PipelineDeps) {
+  return createStep({
+    id: 'verify_clip_audio',
+    description: "STT on the clip's own audio; any word leaves that sound out of the mix",
+    inputSchema: ShotStateSchema,
+    outputSchema: ShotStateSchema,
+    execute: async ({ inputData }) => {
+      const s: ShotState = { ...inputData, useSound: false };
+      if (!s.ok || !s.videoUrl) return s; // the shot failed: shot_result reports it
+      const label = `verify_clip_audio shot ${s.shotIndex + 1}`;
+      if (!s.info?.audio) {
+        deps.logger.info(`${label}: the clip has no audio`);
+        return s;
+      }
+      const { settings } = s.ctx;
+      const stt = deps.providers.stt(settings.stt.model);
+      let result: SttResult;
+      try {
+        ({ result } = await generateOnceQueued(
+          deps,
+          {
+            runId: s.ctx.runId,
+            stage: 'verify_clip_audio',
+            shotIndex: s.shotIndex,
+            attempt: s.attempt,
+            providerKind: 'stt',
+            model: stt.model,
+          },
+          stt,
+          { audioUrl: s.videoUrl, language: settings.stt.language },
+          {
+            timeoutMs: settings.stt.timeoutMs,
+            pollIntervalMs: settings.pollIntervalMs,
+            reuse: settings.options.reuseGenerations,
+          },
+        ));
+      } catch (error) {
+        // A wrong key or an outage fails the run like any paid call: a plain resume asks again.
+        if (error instanceof ConfigError || error instanceof TransientError) throw error;
+        // Any other error gives no verdict. A clip nobody listened to is not worth failing a paid video for.
+        deps.logger.warn(`${label}: no verdict, so the clip's sound is left out`, {
+          error: errorMessage(error),
+        });
+        return s;
+      }
+      const heard = normaliseText(result.transcript, { dropBracketed: true });
+      if (heard.length > 0) {
+        deps.logger.warn(`${label}: words heard, so the clip's sound is left out`, {
+          heard: result.transcript,
+        });
+        return s;
+      }
+      deps.logger.info(`${label}: no words, the clip's sound is used`);
+      return { ...s, useSound: true };
+    },
+  });
+}
+
 export function createShotResultStep() {
   return createStep({
     id: 'shot_result',
@@ -222,6 +297,7 @@ export function createShotResultStep() {
         file: s.file,
         plannedS: s.plannedS,
         info: s.info,
+        useSound: s.useSound,
         attempts: s.attempt,
         timeline: s.timeline,
       };
@@ -241,6 +317,7 @@ export function buildShotWorkflow(deps: PipelineDeps) {
 
   return createWorkflow({ id: 'shot', inputSchema: ShotStateSchema, outputSchema: ShotDoneSchema })
     .dountil(attempt, async ({ inputData }) => inputData.ok || inputData.attempt >= inputData.maxAttempts)
+    .then(createVerifyClipAudioStep(deps))
     .then(createShotResultStep())
     .commit();
 }

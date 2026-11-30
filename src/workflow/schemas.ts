@@ -136,7 +136,7 @@ export const VerifiedTakeSchema = z.object({
 });
 export type VerifiedTake = z.infer<typeof VerifiedTakeSchema>;
 
-// ---------- shots: video + qc_video ----------
+// ---------- shots: video + qc_video + verify_clip_audio ----------
 
 export const TimelineSchema = z.object({
   audioS: z.number(),
@@ -160,7 +160,11 @@ export const ShotStateSchema = z.object({
   maxAttempts: z.number().int(),
   ok: z.boolean(),
   file: z.string().nullable(),
+  /** Where the provider serves the clip: what verify_clip_audio sends to STT. */
+  videoUrl: z.string().nullable(),
   info: MediaInfoSchema.nullable(),
+  /** verify_clip_audio heard no words in the clip, so `assemble` may use its sound (ADR 0016). */
+  useSound: z.boolean(),
   failures: z.array(z.string()),
 });
 export type ShotState = z.infer<typeof ShotStateSchema>;
@@ -170,6 +174,7 @@ export const ShotDoneSchema = z.object({
   file: z.string(),
   plannedS: z.number(),
   info: MediaInfoSchema,
+  useSound: z.boolean(),
   attempts: z.number().int(),
   timeline: TimelineSchema,
 });

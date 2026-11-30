@@ -4,11 +4,15 @@ import { runFfmpeg } from './ffmpeg.ts';
  * Measurements used by `pnpm smoke` to check the mux and the subtitle burn-in on test media.
  */
 
-/** Mean and max volume (dBFS) of the first audio track between start and start+duration. */
+/**
+ * Mean and max volume (dBFS) of the first audio track between start and start+duration.
+ * `bandHz` keeps only the sound around that pitch, to tell a clip's tone from the voice's.
+ */
 export async function audioLevelsDb(
   file: string,
   startS: number,
   durationS: number,
+  bandHz?: number,
 ): Promise<{ meanDb: number; maxDb: number }> {
   const { stderr } = await runFfmpeg(
     [
@@ -21,7 +25,9 @@ export async function audioLevelsDb(
       '-map',
       '0:a:0',
       '-af',
-      'volumedetect',
+      bandHz === undefined
+        ? 'volumedetect'
+        : `${`bandpass=f=${bandHz}:width_type=h:w=60,`.repeat(3)}volumedetect`,
       '-f',
       'null',
       '-',
