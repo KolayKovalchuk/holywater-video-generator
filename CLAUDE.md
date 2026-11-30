@@ -10,6 +10,7 @@ A proof-of-concept video generator. It takes a 1–3 sentence idea and makes one
 | [docs/adr/](docs/adr/) | Why each choice was made, its alternatives, prices and model limits. |
 | [docs/cut-corners.md](docs/cut-corners.md) | Deliberate shortcuts and their full versions. |
 | [docs/ai-log.md](docs/ai-log.md) | Where AI help was wrong and what was changed. |
+| [docs/reports/](docs/reports/) | One report per long run, a snapshot of one commit, written from [TEMPLATE.md](docs/reports/TEMPLATE.md). |
 
 Before writing code for a stage, read its section in `architecture.md` and the ADRs it links. If code and docs disagree, stop and ask. Don't silently follow either one.
 
