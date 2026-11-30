@@ -1,7 +1,10 @@
 import {
+  ConfigError,
   errorMessage,
   GenerationFailedError,
   GenerationTimeoutError,
+  SubmitRejectedError,
+  SubmitUnconfirmedError,
   TransientError,
 } from '../core/errors.ts';
 import { hashOf } from '../core/hash.ts';
@@ -19,7 +22,11 @@ import type { QueuedProvider } from '../providers/types.ts';
  *   does polling start. On resume, a row with a request_id is polled, never resubmitted.
  * - A job the provider reports as failed or expired marks the row and throws GenerationFailedError;
  *   the stage's own loop decides whether to try a new attempt.
- * - Transient errors (network, 429, 5xx) are retried with exponential backoff.
+ * - An error before a job exists (wrong key, refused request, no connection) marks the row
+ *   `not_submitted`. It is not a failed attempt: the same attempt submits again on resume.
+ * - A lost reply to a submit marks the row `unconfirmed`. The job may exist and be paid for, so it
+ *   is not submitted again until the user accepts that (`pnpm resume --retry`).
+ * - Transient errors are retried with exponential backoff.
  * - A timeout throws GenerationTimeoutError and leaves the row `submitted`, so a resume re-polls it.
  */
 
@@ -60,6 +67,13 @@ export function jobKeys(id: JobIdentity, request: unknown): { idempotencyKey: st
 function label(id: JobIdentity): string {
   const shot = id.shotIndex === null ? '' : ` shot ${id.shotIndex + 1}`;
   return `${id.stage}${shot} try ${id.attempt}`;
+}
+
+function unconfirmedText(what: string, cause: string): string {
+  return (
+    `${what}: the reply to the submit was lost, so the job may have been accepted and paid for` +
+    `${cause ? ` (${cause})` : ''}. Check the provider's dashboard; a retry submits it again.`
+  );
 }
 
 async function withTransientRetry<T>(
@@ -120,6 +134,7 @@ export async function generateOnceQueued<Req, Res>(
       row.status === 'expired',
     );
   }
+  if (row?.status === 'unconfirmed') throw new SubmitUnconfirmedError(row.error ?? unconfirmedText(what, ''));
   if (!row && opts.reuse) {
     const reused = await reuseFromEarlierRun<Res>(deps, id, request, keys);
     if (reused) return reused;
@@ -130,6 +145,9 @@ export async function generateOnceQueued<Req, Res>(
 
   if (!row) {
     row = await deps.jobs.insert({ ...id, ...keys, input: request }, 'submitting');
+  } else if (row.status === 'not_submitted') {
+    deps.logger.info(`${what}: submitting an attempt that was never submitted`);
+    await deps.jobs.update(row.id, { status: 'submitting' });
   } else if (!requestId) {
     deps.logger.warn(
       `${what}: found a job that was being submitted when the process stopped; submitting again`,
@@ -148,9 +166,21 @@ export async function generateOnceQueued<Req, Res>(
         what,
       });
     } catch (error) {
-      await deps.jobs.update(row.id, { status: 'failed', error: `submit: ${errorMessage(error)}` });
-      throw error;
+      if (
+        error instanceof ConfigError ||
+        error instanceof SubmitRejectedError ||
+        error instanceof TransientError
+      ) {
+        await deps.jobs.update(row.id, { status: 'not_submitted', error: `submit: ${errorMessage(error)}` });
+        throw error;
+      }
+      // Anything else, known or not, may have left a job behind.
+      const text = unconfirmedText(what, errorMessage(error));
+      await deps.jobs.update(row.id, { status: 'unconfirmed', error: text });
+      throw new SubmitUnconfirmedError(text);
     }
+    // A plain submit error is over; the note about a possible lost job stays with the row.
+    if (row.error?.startsWith('submit: ')) await deps.jobs.update(row.id, { error: null });
     await deps.jobs.update(row.id, { request_id: requestId, status: 'submitted' });
     deps.logger.info(`${what}: submitted`, { model: id.model, request_id: requestId });
   } else {
@@ -253,6 +283,7 @@ export async function generateOnceSync<R>(
     const { result, costUsd } = await call(AbortSignal.timeout(opts.timeoutMs));
     await deps.jobs.update(row.id, {
       status: 'done',
+      error: null,
       output_json: JSON.stringify(result),
       cost_usd: costUsd,
       latency_ms: Date.now() - started,
@@ -261,8 +292,9 @@ export async function generateOnceSync<R>(
     const finished = (await deps.jobs.findByKey(keys.idempotencyKey)) ?? row;
     return { result, job: finished, reused: false };
   } catch (error) {
+    const noAnswer = error instanceof ConfigError || error instanceof TransientError;
     await deps.jobs.update(row.id, {
-      status: 'failed',
+      status: noAnswer ? 'not_submitted' : 'failed',
       error: errorMessage(error),
       latency_ms: Date.now() - started,
     });

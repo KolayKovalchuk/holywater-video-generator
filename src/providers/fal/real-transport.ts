@@ -1,5 +1,11 @@
 import { ApiError, createFalClient } from '@fal-ai/client';
-import { ConfigError, GenerationFailedError, TransientError } from '../../core/errors.ts';
+import {
+  ConfigError,
+  GenerationFailedError,
+  SubmitRejectedError,
+  SubmitUnconfirmedError,
+  TransientError,
+} from '../../core/errors.ts';
 import type { FalTransport } from './transport.ts';
 
 /**
@@ -17,21 +23,56 @@ function detail(error: ApiError<unknown>): string {
   return error.message;
 }
 
+// Errors raised before a connection exists, so the request was never delivered. The same set that
+// `@fal-ai/client` uses to decide whether it may send a request again to its backup domain.
+const CONNECTION_CODES = new Set([
+  'ECONNABORTED',
+  'ECONNREFUSED',
+  'EAI_AGAIN',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ENOTFOUND',
+  'ETIMEDOUT',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+function neverConnected(error: unknown): boolean {
+  for (let e = error as Record<string, unknown> | undefined, i = 0; e && i < 5; i++) {
+    const { code, syscall, errors } = e as { code?: unknown; syscall?: unknown; errors?: unknown };
+    if (typeof code === 'string') {
+      const connecting = syscall === undefined || syscall === 'connect' || syscall === 'getaddrinfo';
+      return CONNECTION_CODES.has(code) && connecting;
+    }
+    // Node tries several addresses at once and reports one error per address.
+    if (Array.isArray(errors) && errors.length > 0) return errors.every(neverConnected);
+    e = e.cause as Record<string, unknown> | undefined;
+  }
+  return false;
+}
+
 export function classifyFalError(error: unknown, phase: Phase, endpointId: string): Error {
   if (error instanceof ApiError) {
     const status = error.status;
     const msg = `fal ${phase} ${endpointId}: HTTP ${status}: ${detail(error)}`;
-    if (status === 401 || status === 403) return new ConfigError(`${msg}. Check FAL_KEY.`);
+    if (status === 401 || status === 403)
+      return new ConfigError(`${msg}. Check FAL_KEY and the fal account's balance.`);
+    if (phase === 'submit') {
+      if (status === 429) return new TransientError(msg);
+      // After a 5xx or a 408 nobody knows whether the job was queued. Any other 4xx means it was not.
+      return status >= 500 || status === 408 ? new SubmitUnconfirmedError(msg) : new SubmitRejectedError(msg);
+    }
     if (status === 429 || status === 502 || status === 503 || status === 504) return new TransientError(msg);
-    if (phase !== 'submit' && (status === 404 || status === 410)) return new GenerationFailedError(msg, true);
+    if (status === 404 || status === 410) return new GenerationFailedError(msg, true);
     if (phase === 'result') {
       return status >= 500 ? new TransientError(msg) : new GenerationFailedError(msg);
     }
-    if (status >= 500) return new TransientError(msg);
-    // A 4xx on submit is a request the model rejects (a mapper bug or bad input): retrying won't help.
-    return new Error(msg);
+    return status >= 500 ? new TransientError(msg) : new Error(msg);
   }
   const text = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  if (phase === 'submit') {
+    const msg = `fal submit ${endpointId}: ${text}`;
+    return neverConnected(error) ? new TransientError(msg) : new SubmitUnconfirmedError(msg);
+  }
   if (/fetch failed|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|socket|network/i.test(text)) {
     return new TransientError(`fal ${phase} ${endpointId}: ${text}`);
   }

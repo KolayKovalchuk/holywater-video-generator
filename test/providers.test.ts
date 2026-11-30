@@ -2,7 +2,13 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { ApiError } from '@fal-ai/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ConfigError, GenerationFailedError, TransientError } from '../src/core/errors.ts';
+import {
+  ConfigError,
+  GenerationFailedError,
+  SubmitRejectedError,
+  SubmitUnconfirmedError,
+  TransientError,
+} from '../src/core/errors.ts';
 import { classifyFalError } from '../src/providers/fal/real-transport.ts';
 import type { FalModelSpec } from '../src/providers/fal/transport.ts';
 import { createMockProviders } from '../src/providers/index.ts';
@@ -157,9 +163,31 @@ describe('fal error classification', () => {
     expect(classifyFalError(api(404), 'result', 'e')).toBeInstanceOf(GenerationFailedError);
     expect((classifyFalError(api(404), 'result', 'e') as GenerationFailedError).expired).toBe(true);
     expect(classifyFalError(api(422), 'result', 'e')).toBeInstanceOf(GenerationFailedError);
-    const submit422 = classifyFalError(api(422), 'submit', 'e');
-    expect(submit422).not.toBeInstanceOf(TransientError);
-    expect(submit422).not.toBeInstanceOf(GenerationFailedError);
+    expect(classifyFalError(api(422), 'submit', 'e')).toBeInstanceOf(SubmitRejectedError);
     expect(classifyFalError(new TypeError('fetch failed'), 'status', 'e')).toBeInstanceOf(TransientError);
+  });
+
+  const network = (cause: Record<string, unknown>) => new TypeError('fetch failed', { cause });
+  it.each([408, 500, 502, 503, 504])('a submit answered with %i may have been accepted (D6)', (status) => {
+    expect(classifyFalError(api(status), 'submit', 'e')).toBeInstanceOf(SubmitUnconfirmedError);
+    // Polling is free to repeat, so the same status stays a retry there.
+    if (status >= 502) expect(classifyFalError(api(status), 'status', 'e')).toBeInstanceOf(TransientError);
+  });
+  it.each([
+    { code: 'ECONNRESET', syscall: 'read' },
+    { code: 'ETIMEDOUT', syscall: 'read' },
+    { code: 'UND_ERR_SOCKET' },
+    { code: 'UND_ERR_HEADERS_TIMEOUT' },
+    {},
+  ])('a submit cut off after connecting may have been accepted (D6): %o', (cause) => {
+    expect(classifyFalError(network(cause), 'submit', 'e')).toBeInstanceOf(SubmitUnconfirmedError);
+  });
+  it.each([
+    { code: 'ENOTFOUND', syscall: 'getaddrinfo' },
+    { code: 'ECONNREFUSED', syscall: 'connect' },
+    { code: 'ETIMEDOUT', syscall: 'connect' },
+    { code: 'UND_ERR_CONNECT_TIMEOUT' },
+  ])('a submit that never connected is safe to retry: %o', (cause) => {
+    expect(classifyFalError(network(cause), 'submit', 'e')).toBeInstanceOf(TransientError);
   });
 });

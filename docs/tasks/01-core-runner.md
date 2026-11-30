@@ -18,7 +18,7 @@ The pieces every stage builds on: validated config, the `generation_jobs` and `v
 ## Steps
 1. `src/config/config.ts`: zod-validated env, `.env` loading, `RunSettings`.
 2. `src/db/`: tables, `JobsRepo`, `DecisionsRepo`.
-3. `src/generation/generate-once.ts`: idempotency key, `submitting → submitted → done | failed | expired`, transient retries with backoff, timeouts, `--reuse-generations`.
+3. `src/generation/generate-once.ts`: idempotency key, `submitting → submitted → done | failed | expired`, with `not_submitted` and `unconfirmed` for a failed submit, transient retries with backoff, timeouts, `--reuse-generations`.
 4. `src/providers/types.ts` and `src/providers/fal/`: real transport, file-backed fake transport, model spec type.
 5. `src/media/`: FFmpeg runner and start check, probe mapped to `MediaInfoSchema`, stream lengths, test media.
 6. `src/workflow/runtime.ts` and `runs.ts`: Mastra with `LibSQLStore` on `runs/mastra.db`; start, resume (restart or time travel), review.

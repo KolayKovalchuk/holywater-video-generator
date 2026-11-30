@@ -1,3 +1,5 @@
+import { containsLine, maskCopies } from './leak.ts';
+
 /**
  * The spoken line (ADR 0001): the text in double quotes, else the whole input. One regex, no LLM.
  * Straight and curly double quotes both count. An idea with several quoted parts speaks all of
@@ -11,7 +13,9 @@ const QUOTED = /["“”]([^"“”]+)["“”]/g;
 export type ParsedLine = {
   /** The exact words to speak. */
   line: string;
-  /** The idea with every quoted part replaced by [LINE]. This is all the LLM ever sees. */
+  /** The quoted parts the line is made of; the whole line when there are no quotes. */
+  parts: string[];
+  /** The idea with every quoted part, and every copy of one, replaced by [LINE]. All the LLM ever sees. */
   maskedIdea: string;
   /** True when the idea had quotes; false when the whole idea is the line. */
   quoted: boolean;
@@ -24,15 +28,26 @@ function collapse(text: string): string {
 export function parseLine(idea: string): ParsedLine {
   const parts = [...idea.matchAll(QUOTED)].map((m) => collapse(m[1] ?? '')).filter((p) => p.length > 0);
   if (parts.length > 0) {
+    // Copies outside the quotes are masked too. Longest part first, so a short part inside a long
+    // one doesn't break the long one's copy up.
     let masked = idea.replace(QUOTED, LINE_PLACEHOLDER);
-    // The same words repeated outside the quotes are masked too, so they never reach the LLM.
-    for (const part of parts) {
-      const escaped = part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      if (part.split(/\s+/).length > 1) masked = masked.replace(new RegExp(escaped, 'gi'), LINE_PLACEHOLDER);
+    for (const part of [...parts].sort((a, b) => b.length - a.length)) {
+      masked = masked
+        .split(LINE_PLACEHOLDER)
+        .map((segment) => maskCopies(segment, part, LINE_PLACEHOLDER))
+        .join(LINE_PLACEHOLDER);
     }
-    return { line: parts.join(' '), maskedIdea: collapse(masked), quoted: true };
+    return { line: parts.join(' '), parts, maskedIdea: collapse(masked), quoted: true };
   }
-  return { line: collapse(idea), maskedIdea: LINE_PLACEHOLDER, quoted: false };
+  const line = collapse(idea);
+  return { line, parts: [line], maskedIdea: LINE_PLACEHOLDER, quoted: false };
+}
+
+/** True when a masked idea still holds a copy of some part. parseLine makes this impossible. */
+export function maskLeaks(maskedIdea: string, parts: string[]): boolean {
+  return maskedIdea
+    .split(LINE_PLACEHOLDER)
+    .some((segment) => parts.some((part) => containsLine(segment, part)));
 }
 
 /**

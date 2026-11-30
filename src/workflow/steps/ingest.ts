@@ -3,6 +3,7 @@ import { createStep } from '@mastra/core/workflows';
 import { StageError } from '../../core/errors.ts';
 import { sha256 } from '../../core/hash.ts';
 import { countSentences, parseLine } from '../../text/line.ts';
+import { normaliseText } from '../../text/normalise.ts';
 import type { PipelineDeps } from '../deps.ts';
 import { runPaths } from '../paths.ts';
 import { IngestOutputSchema, RunInputSchema, ScriptLoopSchema } from '../schemas.ts';
@@ -20,7 +21,9 @@ export function validateIdea(idea: string): string | null {
   if (sentences > MAX_IDEA_SENTENCES) {
     return `The idea has ${sentences} sentences; it must have 1–${MAX_IDEA_SENTENCES}.`;
   }
-  if (parseLine(text).line.length === 0) return 'The quoted line is empty.';
+  const { line } = parseLine(text);
+  if (line.length === 0) return 'The quoted line is empty.';
+  if (normaliseText(line).length === 0) return `The line has no words to speak: ${line}`;
   return null;
 }
 
@@ -62,7 +65,15 @@ export function createParseLineStep(deps: PipelineDeps) {
         quoted: parsed.quoted,
         words: parsed.line.split(/\s+/).length,
       });
-      return { ctx: inputData, parsed, attempt: 0, ok: false, feedback: null, script: null };
+      return {
+        ctx: inputData,
+        parsed: { line: parsed.line, maskedIdea: parsed.maskedIdea, quoted: parsed.quoted },
+        attempt: 0,
+        maxAttempts: inputData.settings.caps.scriptMaxAttempts,
+        ok: false,
+        feedback: null,
+        script: null,
+      };
     },
   });
 }

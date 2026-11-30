@@ -64,6 +64,8 @@ Providers and paid calls:
 - Each model has its own input mapper (and, for STT, output mapper). Provider options live in the mapper, not the stage.
 - Model IDs, voice settings and STT settings are config, not code.
 - For queued fal jobs, write the `request_id` to `generation_jobs` right after submit and before polling. On resume, poll and fetch by that `request_id`. Resubmit only if fal reports the job failed or expired.
+- A submit whose reply was lost (`unconfirmed`) is never sent again without `pnpm resume --retry`. An error before a job exists (`not_submitted`) uses up no attempt. An unknown submit error counts as a lost reply.
+- Attempt numbers only count up, also across retries: they are part of the idempotency keys.
 - Paid calls go through one `generateOnce` wrapper (timeouts, backoff, job-id persistence, idempotency key).
 
 State:
@@ -108,7 +110,7 @@ Config: every key and default is in [.env.example](.env.example) and validated i
 
 - `pnpm generate "<idea>"` — one run, from idea to video file. `--no-review` fails at the verify cap instead of suspending. `--no-subtitles` turns off burn-in. `--resolution 1080p` for final videos. `--mock` runs offline with every model mocked. `--reuse-generations` (dev only) reuses finished paid jobs from earlier runs.
 - `pnpm review <runId>` — shows the word diff and the take's path, then resumes with `approve`, `regenerate` or `fail` and an optional note.
-- `pnpm resume <runId>` — restarts an interrupted run, or re-runs a failed one from the failed step. It waits up to ~15 s for the run lease to expire, and explains why.
+- `pnpm resume <runId>` — restarts an interrupted run, or re-runs a failed one from the failed step. `--retry` gives a loop that used up its tries a new set, and resubmits an `unconfirmed` job. It waits up to ~15 s for the run lease to expire, and explains why.
 - `pnpm eval` — runs the eval set (6–8 ideas) unattended.
 - `pnpm smoke` — offline check: FFmpeg runs and has the `subtitles` filter, makes test media, runs `assemble` and `qc_final`, burns a test subtitle and checks the mux. CI runs it with no FFmpeg setup step.
 - `pnpm eval:compare <a.md> <b.md>` — compares two eval reports, recomputed from the database.
@@ -122,7 +124,8 @@ Config: every key and default is in [.env.example](.env.example) and validated i
 - Unit tests mock the provider interfaces, with no network. Each model gets one mock next to its mapper.
 - A test kills a run mid-step and resumes it. Write it before building any stage on the workflow.
 - Tests assert that the line never reaches the LLM or a video prompt, and never appears in the STT request.
-- Normaliser cases: digits against words ("25" and "twenty-five"), casing, punctuation, names.
+- Normaliser cases: digits against words ("25" and "twenty-five"), casing, punctuation, names, apostrophes, brackets.
+- A bug fix starts with a test that fails on the old code.
 - An acceptance check runs TTS on a test line with one word removed or swapped and checks it against the original. Any pass blocks the STT choice. The STT fallback is tested the same way.
 
 ## Open decisions

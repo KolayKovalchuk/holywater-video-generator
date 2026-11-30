@@ -32,6 +32,8 @@ Workflow status and step outputs: use `peekRun` / `getWorkflowRunById` from `src
 
 | status | Meaning | What resume does |
 | --- | --- | --- |
+| `not_submitted` | no job exists: wrong key, refused request, no connection | submits the same attempt |
+| `unconfirmed` | the reply to the submit was lost; a job may exist | nothing; `--retry` submits again and may pay twice |
 | `submitting` | written, submit not confirmed (crash in that window) | resubmits; may be paid twice (cut corner) |
 | `submitted` | has a `request_id`, not finished (killed or timed out) | polls that `request_id` |
 | `done` | result stored | reuses it, no call |
@@ -44,7 +46,7 @@ One row per attempt. `attempt` counts within a stage (and shot). `model` startin
 | Run status | Command |
 | --- | --- |
 | interrupted (`running`) | `pnpm resume <runId>` (waits for the lease) |
-| failed | read the `[stage]` message; fix the cause (config, key, model); then `pnpm resume <runId>` re-runs from the failed step |
+| failed | read the `[stage]` message; fix the cause (config, key, model); then run the command the CLI prints: `pnpm resume <runId>`, or with `--retry` after a cap or a lost reply |
 | suspended | listen to the take path printed, then `pnpm review <runId>` |
 | done | `runs/<runId>/final.mp4`; the label says STT-verified or human-verified |
 

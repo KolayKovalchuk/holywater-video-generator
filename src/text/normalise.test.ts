@@ -61,9 +61,11 @@ describe('normaliser: casing and punctuation', () => {
     same("don't", 'dont');
   });
   it('splits hyphenated words', () => same('well-known', 'well known'));
-  it('drops bracketed audio events', () => {
-    same('(laughs) I knew it [music]', 'I knew it');
-    expect(normaliseText('[ music ]')).toEqual([]);
+  it('drops bracketed audio events from a transcript, and keeps bracketed words of a line', () => {
+    const transcript = (text: string) => normaliseText(text, { dropBracketed: true });
+    expect(transcript('(laughs) I knew it [music]')).toEqual(['i', 'knew', 'it']);
+    expect(transcript('[ music ]')).toEqual([]);
+    expect(normaliseText('I (never) knew')).toEqual(['i', 'never', 'knew']);
   });
 });
 

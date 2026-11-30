@@ -7,11 +7,22 @@ export type JobStage = (typeof STAGES)[number];
 export type ProviderKind = 'llm' | 'tts' | 'stt' | 'video';
 
 /**
+ * `not_submitted`: the submit (or LLM call) failed before any job existed; the same attempt may submit again.
+ * `unconfirmed`: the reply to the submit was lost, so the job may exist; only `pnpm resume --retry` submits again.
  * `submitting`: row written, submit not confirmed yet (a crash here may leave a paid job we cannot see).
  * `submitted`: the provider returned a request_id; poll it, never resubmit.
  * `done`, `failed`, `expired`: final.
  */
-export type JobStatus = 'submitting' | 'submitted' | 'done' | 'failed' | 'expired';
+export const JOB_STATUSES = [
+  'submitting',
+  'not_submitted',
+  'unconfirmed',
+  'submitted',
+  'done',
+  'failed',
+  'expired',
+] as const;
+export type JobStatus = (typeof JOB_STATUSES)[number];
 
 export const JobRowSchema = z.object({
   id: z.string(),
@@ -24,7 +35,7 @@ export const JobRowSchema = z.object({
   idempotency_key: z.string(),
   content_key: z.string(),
   request_id: z.string().nullable(),
-  status: z.enum(['submitting', 'submitted', 'done', 'failed', 'expired']),
+  status: z.enum(JOB_STATUSES),
   input_json: z.string().nullable(),
   output_json: z.string().nullable(),
   error: z.string().nullable(),
@@ -153,6 +164,15 @@ export class JobsRepo {
       args: [runId],
     });
     return res.rows.map((r) => toRow(r as Record<string, unknown>));
+  }
+
+  /** The user accepted that an unconfirmed job may exist: its attempt may submit again. Keeps the note. */
+  async releaseUnconfirmed(runId: string): Promise<void> {
+    await this.db.execute({
+      sql: `UPDATE generation_jobs SET status = 'not_submitted', updated_at = ?
+            WHERE run_id = ? AND status = 'unconfirmed'`,
+      args: [nowIso(), runId],
+    });
   }
 
   /** Sum of recorded cost estimates, optionally since an ISO timestamp. */

@@ -42,7 +42,20 @@ export class GenerationTimeoutError extends Error {
   override name = 'GenerationTimeoutError';
 }
 
-/** A transient error (network, 429, 5xx) that generateOnce retries with backoff. */
+/** The provider refused a submit (a 4xx): no job exists, and the same request would be refused again. */
+export class SubmitRejectedError extends Error {
+  override name = 'SubmitRejectedError';
+}
+
+/** The reply to a submit was lost: the provider may have accepted the job, so it is never sent again on its own. */
+export class SubmitUnconfirmedError extends Error {
+  override name = 'SubmitUnconfirmedError';
+}
+
+/**
+ * A transient error that generateOnce retries with backoff. On a submit it means that no job was
+ * created (429, or no connection); on a status or result call, also 5xx and dropped connections.
+ */
 export class TransientError extends Error {
   override name = 'TransientError';
 }

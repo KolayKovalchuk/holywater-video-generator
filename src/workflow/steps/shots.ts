@@ -6,7 +6,8 @@ import { round } from '../../core/time.ts';
 import { downloadTo } from '../../generation/download.ts';
 import { generateOnceQueued } from '../../generation/generate-once.ts';
 import { probeMedia } from '../../media/index.ts';
-import { containsLine } from '../../text/leak.ts';
+import { leaksLine } from '../../text/leak.ts';
+import { parseLine } from '../../text/line.ts';
 import type { PipelineDeps } from '../deps.ts';
 import { runPaths } from '../paths.ts';
 import {
@@ -44,12 +45,16 @@ export function planTimeline(audioS: number, timing: RunSettings['timing']): Tim
   return { audioS, leadInS: round(leadInS, 3), totalS, shotCount };
 }
 
+/** The part of a video prompt the LLM wrote: the only part that could hold the line. */
+export function writtenPrompt(script: Script, shotIndex: number): string {
+  const shot = script.shots[shotIndex]?.prompt ?? script.shots[0]!.prompt;
+  return `${script.characterAndSetting.trim()}\n\nShot: ${shot.trim()}`;
+}
+
 /** The prompt sent to the video model: shared description + shot + no-dialogue rule. Never the line. */
 export function composeVideoPrompt(script: Script, shotIndex: number): string {
-  const shot = script.shots[shotIndex]?.prompt ?? script.shots[0]!.prompt;
   return [
-    script.characterAndSetting.trim(),
-    `Shot: ${shot.trim()}`,
+    writtenPrompt(script, shotIndex),
     'Vertical 9:16 frame. No dialogue: nobody speaks or moves their lips. No on-screen text, captions or subtitles.',
   ].join('\n\n');
 }
@@ -63,6 +68,7 @@ export function createPlanShotsStep(deps: PipelineDeps) {
     execute: async ({ inputData, getStepResultAsync }) => {
       const scriptResult = ScriptResultSchema.parse(await getStepResultAsync('script_result'));
       const { ctx } = inputData;
+      const { parts } = parseLine(ctx.idea);
       const timeline = planTimeline(inputData.take.durationS, ctx.settings.timing);
       const plannedS = round(timeline.totalS / timeline.shotCount, 3);
       const requestS = Math.ceil(plannedS - 1e-6);
@@ -73,7 +79,7 @@ export function createPlanShotsStep(deps: PipelineDeps) {
       });
       return Array.from({ length: timeline.shotCount }, (_, shotIndex) => {
         const prompt = composeVideoPrompt(scriptResult.script, shotIndex);
-        if (containsLine(prompt, inputData.line)) {
+        if (leaksLine(writtenPrompt(scriptResult.script, shotIndex), inputData.line, parts)) {
           throw new StageError('plan_shots', `shot ${shotIndex + 1} prompt contains the line`);
         }
         return {
@@ -84,6 +90,7 @@ export function createPlanShotsStep(deps: PipelineDeps) {
           plannedS,
           requestS,
           attempt: 0,
+          maxAttempts: ctx.settings.caps.videoMaxAttempts,
           ok: false,
           file: null,
           info: null,
@@ -233,11 +240,7 @@ export function buildShotWorkflow(deps: PipelineDeps) {
     .commit();
 
   return createWorkflow({ id: 'shot', inputSchema: ShotStateSchema, outputSchema: ShotDoneSchema })
-    .dountil(
-      attempt,
-      async ({ inputData }) =>
-        inputData.ok || inputData.attempt >= inputData.ctx.settings.caps.videoMaxAttempts,
-    )
+    .dountil(attempt, async ({ inputData }) => inputData.ok || inputData.attempt >= inputData.maxAttempts)
     .then(createShotResultStep())
     .commit();
 }

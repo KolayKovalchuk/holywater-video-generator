@@ -24,7 +24,10 @@ type Timed = { word: string; start: number | null; end: number | null };
 export function timeLineWords(line: string, words: SttWord[]): Timed[] {
   const display = line.split(/\s+/).filter((w) => w.length > 0);
   const lineTokens = canonicalTokens(display);
-  const sttTokens = canonicalTokens(words.map((w) => w.text));
+  const sttTokens = canonicalTokens(
+    words.map((w) => w.text),
+    { dropBracketed: true },
+  );
   const spanOf = (sources: number[]) => {
     const ws = sources.map((s) => words[s]).filter((w): w is SttWord => w !== undefined);
     return ws.length === 0

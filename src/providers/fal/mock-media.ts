@@ -29,8 +29,13 @@ export function mockSpeechDurationS(text: string): number {
 export async function writeMockTake(
   filesDir: string,
   requestId: string,
-  spokenText: string,
+  text: string,
 ): Promise<{ url: string; durationS: number }> {
+  // A voice speaks the words in brackets, not the brackets.
+  const spokenText = text
+    .replace(/[()[\]]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
   const file = path.join(filesDir, `${requestId}.mp3`);
   const durationS = mockSpeechDurationS(spokenText);
   await makeTestTone(file, { durationS, hz: 440 });

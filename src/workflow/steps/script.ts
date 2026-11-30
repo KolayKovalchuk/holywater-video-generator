@@ -1,8 +1,8 @@
 import { createStep } from '@mastra/core/workflows';
-import { errorMessage, StageError } from '../../core/errors.ts';
+import { ConfigError, errorMessage, StageError, TransientError } from '../../core/errors.ts';
 import { generateOnceSync } from '../../generation/generate-once.ts';
-import { containsLine } from '../../text/leak.ts';
-import { LINE_PLACEHOLDER } from '../../text/line.ts';
+import { leaksLine } from '../../text/leak.ts';
+import { LINE_PLACEHOLDER, maskLeaks, parseLine } from '../../text/line.ts';
 import type { PipelineDeps } from '../deps.ts';
 import { type Script, ScriptLoopSchema, ScriptResultSchema, ScriptSchema } from '../schemas.ts';
 
@@ -43,14 +43,14 @@ export function buildScriptPrompt(maskedIdea: string, quoted: boolean, feedback:
 }
 
 /** Rules the zod schema alone does not express. Returns a problem description, or null. */
-export function checkScript(script: Script, line: string): string | null {
+export function checkScript(script: Script, line: string, parts: string[] = []): string | null {
   if (script.shots.length !== 2) return `"shots" must have exactly 2 items, got ${script.shots.length}.`;
   if (script.characterAndSetting.trim().length < 20) return '"characterAndSetting" is too short.';
   const short = script.shots.findIndex((s) => s.prompt.trim().length < 15);
   if (short >= 0) return `shot ${short + 1} prompt is too short.`;
   const all = [script.characterAndSetting, ...script.shots.map((s) => s.prompt)].join(' ');
   if (all.includes(LINE_PLACEHOLDER)) return `the output contains ${LINE_PLACEHOLDER}.`;
-  if (containsLine(all, line)) return 'the output contains the words of the spoken line.';
+  if (leaksLine(all, line, parts)) return 'the output contains the words of the spoken line.';
   return null;
 }
 
@@ -67,12 +67,11 @@ export function createScriptStep(deps: PipelineDeps) {
       const llm = deps.providers.llm(settings.model, { effort: settings.effort });
       const system = SCRIPT_SYSTEM_PROMPT;
       const prompt = buildScriptPrompt(parsed.maskedIdea, parsed.quoted, inputData.feedback);
-      // The line must never reach the LLM (CLAUDE.md, "The word-for-word guarantee").
-      if (containsLine(`${system}\n${prompt}`, parsed.line) && parsed.line.split(/\s+/).length > 2) {
-        throw new StageError(
-          'script',
-          'the idea repeats the spoken line outside the quotes, so it would reach the LLM. Remove the repetition.',
-        );
+      // The line must never reach the LLM (CLAUDE.md, "The word-for-word guarantee"). Only the idea
+      // can carry it: the system prompt is fixed text.
+      const { parts } = parseLine(ctx.idea);
+      if (maskLeaks(parsed.maskedIdea, parts)) {
+        throw new StageError('script', 'the masked idea still contains the spoken line');
       }
       try {
         const { result } = await generateOnceSync(
@@ -92,14 +91,17 @@ export function createScriptStep(deps: PipelineDeps) {
           },
           { timeoutMs: settings.timeoutMs, reuse: ctx.settings.options.reuseGenerations },
         );
-        const problem = checkScript(result, parsed.line);
+        const problem = checkScript(result, parsed.line, parts);
         if (problem) {
           deps.logger.warn(`script try ${attempt}: rejected`, { reason: problem });
           return { ...inputData, attempt, ok: false, feedback: problem, script: null };
         }
         return { ...inputData, attempt, ok: true, feedback: null, script: result };
       } catch (error) {
-        if (error instanceof StageError) throw error;
+        // A wrong key or an outage is not an answer from the model: fail the run, and let a resume try again.
+        if (error instanceof StageError || error instanceof ConfigError || error instanceof TransientError) {
+          throw error;
+        }
         const reason = errorMessage(error).slice(0, 600);
         deps.logger.warn(`script try ${attempt}: failed`, { reason });
         return { ...inputData, attempt, ok: false, feedback: reason, script: null };

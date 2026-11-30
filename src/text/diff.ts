@@ -69,9 +69,13 @@ export function diffTokens(expected: string[], actual: string[]): WordDiff {
   return { match: edits === 0, edits, expected, actual, ops };
 }
 
-/** The verbatim check: normalise both sides, then require an exact token match. */
+/**
+ * The verbatim check: normalise both sides, then require an exact token match. A line with no
+ * words never matches, so silence can't pass.
+ */
 export function verbatimDiff(line: string, transcript: string): WordDiff {
-  return diffTokens(normaliseText(line), normaliseText(transcript));
+  const diff = diffTokens(normaliseText(line), normaliseText(transcript, { dropBracketed: true }));
+  return { ...diff, match: diff.match && diff.expected.length > 0 };
 }
 
 /** One-line rendering: `the [-quick-] brown {+big+} fox [-dog->hog]`. */

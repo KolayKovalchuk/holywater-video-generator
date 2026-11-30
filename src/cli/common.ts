@@ -109,7 +109,13 @@ export async function printOutcome(rt: Runtime, outcome: RunOutcome): Promise<nu
   out(`  ${outcome.error.split('\n').join('\n  ')}`);
   out(`  cost so far: ${costText}`);
   out(`  run: ${outcome.runId}`);
-  out(`  To re-run it from the failed step (finished paid jobs are reused):  pnpm resume ${outcome.runId}`);
+  if (outcome.next === 'resume') {
+    out(`  To re-run it from the failed step (finished paid jobs are reused):  pnpm resume ${outcome.runId}`);
+  } else if (outcome.next === 'retry') {
+    out(`  To try again, paying for new attempts:  pnpm resume ${outcome.runId} --retry`);
+  } else {
+    out('  Resuming would fail the same way: change the idea or the settings and start a new run.');
+  }
   return EXIT.failed;
 }
 

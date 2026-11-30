@@ -53,7 +53,7 @@ A run ends in one of three states. The exit code says which.
 | Exit | State | What next |
 | --- | --- | --- |
 | 0 | done | the path, length, cost and "STT-verified" or "human-verified" are printed |
-| 1 | failed | the report says which stage and why; `pnpm resume <runId>` re-runs it from the failed step, reusing finished paid jobs |
+| 1 | failed | the report says which stage and why, and which command can bring the run back: `pnpm resume <runId>`, the same with `--retry` when it costs money, or none |
 | 2 | bad input or config | a missing key, an unknown model, an FFmpeg problem or a bad idea; nothing was paid |
 | 3 | suspended for review | no take matched the line after the automatic tries: listen to the take, then `pnpm review <runId>` |
 
@@ -62,7 +62,7 @@ A run ends in one of three states. The exit code says which.
 | Command | Does |
 | --- | --- |
 | `pnpm review <runId>` | shows the word diff and the take's path, then resumes with `approve`, `regenerate` or `fail` (asks, or `--decision … --note …`) |
-| `pnpm resume <runId>` | restarts an interrupted run (waits up to ~15 s for the killed process's lease to expire), or re-runs a failed one from the failed step |
+| `pnpm resume <runId>` | restarts an interrupted run (waits up to ~15 s for the killed process's lease to expire), or re-runs a failed one from the failed step. `--retry` gives a loop that used up its tries a new set, and submits a job again whose reply was lost (it may be paid twice) |
 | `pnpm smoke` | offline check, also run in CI |
 | `pnpm eval` | runs the eval set in [evals/ideas.json](evals/ideas.json) unattended and writes `evals/report-<label>.md` (`--label`, `--only`, `--script-only`, `--mock`) |
 | `pnpm eval:compare <a.md> <b.md>` | compares two eval reports, recomputed from the database |

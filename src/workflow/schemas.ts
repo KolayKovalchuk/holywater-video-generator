@@ -58,6 +58,8 @@ export const ScriptLoopSchema = z.object({
   ctx: RunCtxSchema,
   parsed: ParsedSchema,
   attempt: z.number().int(),
+  /** The loop stops after this attempt. `pnpm resume --retry` raises it. */
+  maxAttempts: z.number().int(),
   ok: z.boolean(),
   feedback: z.string().nullable(),
   script: ScriptSchema.nullable(),
@@ -153,6 +155,8 @@ export const ShotStateSchema = z.object({
   /** Whole seconds requested from the model (at least plannedS). */
   requestS: z.number().int(),
   attempt: z.number().int(),
+  /** The loop stops after this attempt. `pnpm resume --retry` raises it. */
+  maxAttempts: z.number().int(),
   ok: z.boolean(),
   file: z.string().nullable(),
   info: MediaInfoSchema.nullable(),

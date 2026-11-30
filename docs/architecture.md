@@ -53,7 +53,9 @@ Nested workflows can get a new run ID when they are recovered, so every step rea
 
 Crash-resume, state store and known Mastra risks: [ADR 0004](adr/0004-orchestrator-mastra.md). How resume behaves:
 - An interrupted run (status `running`) is restarted with `run.restart()`. The interrupted step runs again from its start; `generateOnce` returns stored results and polls stored request IDs, so no paid job runs twice. While the killed process's lease is still live, `restart()` refuses; `pnpm resume` waits for it to expire (about 15 s) and says so.
-- A failed run is re-run from its failed top-level step with `run.timeTravel()`. Finished jobs are reused by their idempotency keys, failed attempts stay failed, and a job left `submitted` (a timeout) is polled again.
+- A failed run is re-run from its failed top-level step with `run.timeTravel()`. Finished jobs are reused by their idempotency keys, failed attempts stay failed, a job left `submitted` (a timeout) is polled again, and an attempt left `not_submitted` (a wrong key, an outage) is submitted. A loop that failed partway gets its current round's input from the snapshot: without it, `timeTravel()` would start from the previous step's output and forget the round.
+- Two kinds of failed run need `pnpm resume <runId> --retry`, because they cost money. A loop that used up its tries gets one more set of them: attempt numbers keep counting up, and for shots only the failed shot makes new attempts. A job left `unconfirmed` is submitted again. Without `--retry`, resume pays nothing and says so.
+- A failed outcome carries `next`: `resume`, `retry`, or `none` when the same input would fail the same way. The CLI prints the matching command.
 - A suspended run is continued only by `pnpm review`.
 
 The run's settings (models, voice, caps, lengths, flags, and whether it uses real or mock providers) are frozen into the workflow input when it starts, so `resume` and `review` continue with what the run started with. Schema: `RunSettingsSchema` in [`src/config/config.ts`](../src/config/config.ts).
@@ -66,14 +68,14 @@ All schemas are in [`src/workflow/schemas.ts`](../src/workflow/schemas.ts). The 
 Input `RunInputSchema` (idea + run settings) → output `RunCtxSchema` (run ID, run folder, idea, its hash, settings). Checks that the idea is non-empty, at most 1,000 characters and 1–3 sentences (sentences inside quotes don't count), and creates `runs/<runId>/`. The CLI runs the same check before starting, so bad input exits with code 2 before any paid call.
 
 ### `parse_line` — deterministic
-Output `ScriptLoopSchema`: the context, the parsed line and an empty script loop state. The line is the quoted text, else the whole input ([ADR 0001](adr/0001-spoken-line-marked-by-quotes.md)); English only ([ADR 0003](adr/0003-english-only.md)). Straight and curly double quotes both count. An idea with several quoted parts speaks all of them, in order, joined by a space. The masked idea replaces every quoted part, and any repeat of it outside the quotes, with `[LINE]`.
+Output `ScriptLoopSchema`: the context, the parsed line and an empty script loop state. The line is the quoted text, else the whole input ([ADR 0001](adr/0001-spoken-line-marked-by-quotes.md)); English only ([ADR 0003](adr/0003-english-only.md)). Straight and curly double quotes both count. An idea with several quoted parts speaks all of them, in order, joined by a space. The masked idea replaces every quoted part, and any copy of a part outside the quotes, with `[LINE]`. Copies are found by normalised words ([`src/text/leak.ts`](../src/text/leak.ts)), so case, punctuation, apostrophes and the spelling of numbers don't matter, and one-word parts count too.
 
 ### `script` — LLM provider
 Model, upgrade, fallback and why the line never reaches the LLM: [ADR 0011](adr/0011-llm-claude-haiku-5-5.md). The stage calls the LLM only through `LlmProvider`, never Mastra's agent or a vendor SDK directly.
 
 `LlmProvider` has one operation: generate an object from a zod schema, a system prompt and a user prompt. A result carries the parsed object, the model string, input and output tokens, a cost estimate and the latency. The model string comes from config (`LLM_MODEL`). Each provider has its own options mapper for settings such as effort or the structured-output mode, so the stage never sees provider options.
 
-Before the call, the stage replaces the quoted line in the idea with `[LINE]`. After it, the stage fails the attempt if the output contains `[LINE]` or the line's words as one run (after normalisation). A schema failure is retried with the validation error as feedback, up to `SCRIPT_MAX_ATTEMPTS` (3) attempts in all, then `script_result` fails the run.
+Before the call, the stage replaces the quoted line in the idea with `[LINE]`. After it, the stage fails the attempt if the output contains `[LINE]`, the line's words as one run (after normalisation), or any quoted part of two or more words. `plan_shots` checks the same on the part of each video prompt that the LLM wrote. A schema failure is retried with the validation error as feedback, up to `SCRIPT_MAX_ATTEMPTS` (3) attempts in all, then `script_result` fails the run.
 
 Output `ScriptSchema`: one shared character-and-setting description and exactly 2 shot prompts. The LLM always writes 2 shots because the shot count depends on the voiceover's length, which is known only after TTS. Shot 1 must work alone; a 1-shot video uses shot 1 only. When the idea has no quotes, the masked idea is only `[LINE]`, so the LLM writes a generic scene for "a short dramatic moment".
 
@@ -91,7 +93,7 @@ Model, fallback, request settings and the rule that the request never contains t
 
 `SttProvider` has the same three operations as `TtsProvider`: submit an audio URL with the STT settings, get status and get result. A result carries the transcript and a list of words with start and end times in seconds. Each model has its own input mapper, and its own output mapper that turns the model's response into that result, so `verify_audio` never sees a model's raw format.
 
-The check normalises the line and the transcript with the same function ([`src/text/normalise.ts`](../src/text/normalise.ts)) and requires an exact token match: casing, accents, punctuation, curly quotes, hyphens, bracketed audio events, digits against number words (cardinals, years said in pairs, ordinals, decimals, times), currency and percent signs, and a few written abbreviations. The word diff ([`src/text/diff.ts`](../src/text/diff.ts)) is rendered as `[-missing-] {+added+} [said->heard]`.
+The check normalises the line and the transcript with the same function ([`src/text/normalise.ts`](../src/text/normalise.ts)) and requires an exact token match. Bracketed spans are dropped from the transcript only, where they are audio events, and only when closed: brackets in the line hold words to speak. Apostrophes count ("we're" is not "were"), except where the sound is the same ("it's", "its"). A line with no words never matches, and `ingest` rejects it. What the normaliser evens out: casing, accents, punctuation, curly quotes, hyphens, digits against number words (cardinals, years said in pairs, ordinals, decimals, times), currency and percent signs, and a few written abbreviations. The word diff ([`src/text/diff.ts`](../src/text/diff.ts)) is rendered as `[-missing-] {+added+} [said->heard]`.
 
 `VERIFY_MAX_TRIES` is **2**: a mismatch makes one more take with the same settings, and a second mismatch reaches the cap. A TTS or STT job that fal reports as failed counts as a failed try. Every verdict is a `verify_decisions` row.
 
@@ -104,7 +106,7 @@ Output: an array of `ShotStateSchema`, one per shot. The verified take's probed 
 - The total is at least 8 s; a short line gets a longer silent tail.
 - A total over 15 s gets 2 shots of equal length; otherwise 1 shot.
 - Each shot asks the model for the next whole second at or above its planned length; `assemble` cuts it to the planned length.
-- The video prompt is the shared description, the shot prompt and a fixed "no dialogue, no on-screen text" sentence. It never contains the line; the step checks this.
+- The video prompt is the shared description, the shot prompt and a fixed "no dialogue, no on-screen text" sentence. It never contains the line; the step checks the written part, since the fixed sentence can share words with a short line ("No.").
 
 ### `video` — Video provider
 fal client, per-model mappers and config selection: [ADR 0005](adr/0005-video-provider-fal.md). Which models are used for dev and final runs: [ADR 0006](adr/0006-video-models.md). The stage calls fal only through `VideoProvider`, never the fal client directly.
@@ -168,13 +170,15 @@ Downloads go to a `.part` file first and are skipped when the file is already th
   | `idempotency_key` | unique: hash of run, stage, shot, attempt, model and the mapped request |
   | `content_key` | the same hash without the run, for `--reuse-generations` |
   | `request_id` | fal request ID; null for LLM calls, which are synchronous |
-  | `status` | `submitting` → `submitted` → `done`, or `failed` / `expired` |
+  | `status` | `submitting` → `submitted` → `done`, or `failed` / `expired`; `not_submitted` and `unconfirmed` when the submit itself failed |
   | `input_json`, `output_json` | the mapped request and the mapped result |
   | `error` | why an attempt failed |
   | `cost_usd` | list-price estimate; 0 for reused and mock jobs; null when the price is unknown |
   | `latency_ms` | submit (or call) to result |
   | `reused_from` | the row a reused result came from |
   | `created_at`, `updated_at` | ISO timestamps |
+
+  `not_submitted` means no job exists: the key or the request was refused, fal answered 429, or no connection was made (for the LLM, also a 5xx). The same attempt submits again on resume, in the same row. `unconfirmed` means the reply to the submit was lost (a 5xx, a 408, a connection cut after it opened, or an unknown error), so the job may exist and be paid for. It is submitted again only with `pnpm resume --retry`, and the row keeps a note.
 
   `submitting` means the row was written but the provider has not confirmed the submit. A crash in that window is resubmitted on resume and may be paid twice ([cut corners](cut-corners.md)).
 - `verify_decisions` table: same file. One row per verdict on a take: `run_id`, `take_attempt`, `decided_by` (`stt` or `human`), `decision` (`pass`, `mismatch`, `approve`, `regenerate` or `fail`), `diff_json`, `note`, `created_at`. The eval report reads the STT false-failure rate from it ([ADR 0009](adr/0009-human-review-after-verify-cap.md)).
@@ -188,7 +192,9 @@ Downloads go to a `.part` file first and are skipped when the file is already th
 | `ingest` | empty, over 1,000 characters, or over 3 sentences | fail fast; the CLI exits 2 before starting | 0 |
 | `parse_line` | empty line | fail | 0 |
 | `script` | schema failure, refusal, `[LINE]` or the line in the output | new attempt with the problem as feedback | 3 attempts, then fail |
-| `tts`, `verify_audio`, `video` | network error, 429, 502–504 on a fal call | retry with exponential backoff in `generateOnce` | 3 retries |
+| `tts`, `verify_audio`, `video` | 429 or no connection on a submit; network error, 429 or 5xx while polling or fetching | retry with exponential backoff in `generateOnce` | 3 retries |
+| any paid call | wrong key, refused request, or no connection, before a job exists | fail the run; the attempt is not used up | `pnpm resume` |
+| `tts`, `verify_audio`, `video` | the reply to a submit is lost | fail the run; the row is `unconfirmed` | `pnpm resume --retry` |
 | `tts` | fal reports the job failed or expired | counts as a failed try; the next take is made | within `VERIFY_MAX_TRIES` |
 | `verify_audio` | fal reports the job failed or expired | the take stays unverified (a human can still approve it at the cap) | within `VERIFY_MAX_TRIES` |
 | `tts` | take over 30 s | fail before any video | 0 |
@@ -212,7 +218,7 @@ Commands and flags: [README](../README.md). Exit codes:
 | Code | Meaning |
 | --- | --- |
 | 0 | done |
-| 1 | the run failed (the report says why; `pnpm resume` re-runs it from the failed step) |
+| 1 | the run failed (the report says why, and which command can bring it back, if any) |
 | 2 | bad input or config: missing key, unknown model, FFmpeg check, bad idea or arguments |
 | 3 | suspended for review (`pnpm review <runId>`) |
 

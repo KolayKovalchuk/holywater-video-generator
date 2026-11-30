@@ -37,8 +37,7 @@ export function buildPipeline(deps: PipelineDeps, opts: { shotConcurrency: numbe
     .then(createParseLineStep(deps))
     .dountil(
       createScriptStep(deps),
-      async ({ inputData }) =>
-        inputData.ok || inputData.attempt >= inputData.ctx.settings.caps.scriptMaxAttempts,
+      async ({ inputData }) => inputData.ok || inputData.attempt >= inputData.maxAttempts,
     )
     .then(createScriptResultStep())
     .then(createVoiceoverStartStep())
@@ -70,8 +69,7 @@ export function buildScriptOnlyPipeline(deps: PipelineDeps) {
     .then(createParseLineStep(deps))
     .dountil(
       createScriptStep(deps),
-      async ({ inputData }) =>
-        inputData.ok || inputData.attempt >= inputData.ctx.settings.caps.scriptMaxAttempts,
+      async ({ inputData }) => inputData.ok || inputData.attempt >= inputData.maxAttempts,
     )
     .then(createScriptResultStep())
     .commit();

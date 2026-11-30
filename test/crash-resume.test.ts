@@ -5,9 +5,9 @@ import { sleep } from '../src/core/time.ts';
 import { openDb } from '../src/db/db.ts';
 import { JobsRepo } from '../src/db/jobs.ts';
 import { createMockProviders } from '../src/providers/index.ts';
-import { resumeRun } from '../src/workflow/runs.ts';
+import { resumeRun, startRun } from '../src/workflow/runs.ts';
 import { mockDir } from '../src/workflow/runtime.ts';
-import { cleanup, IDEA_QUOTED, mockRuntime, tempDir, testConfig } from './helpers.ts';
+import { cleanup, IDEA_QUOTED, mockRuntime, NO_REVIEW_OPTS, tempDir, testConfig } from './helpers.ts';
 
 /**
  * A run is killed (SIGKILL) while a paid video job is being polled, then resumed in another
@@ -102,4 +102,66 @@ describe('crash-resume', () => {
     db.close();
     await rt.close();
   }, 120_000);
+
+  /** A run that failed at a cap, then is killed while its `--retry` waits for a paid job. */
+  it.each([
+    ['tts', { speech: { '1': 'drop', '2': 'drop' } } as const],
+    ['video', { wrongAspect: { 'google/gemini-omni-flash/v1.2/text-to-video': [1, 2, 3] } }],
+  ] as const)(
+    'a run killed during a retry of %s resumes without a second submit',
+    async (stage, faults) => {
+      const sub = path.join(dir, `retry-${stage}`);
+      let rt = await mockRuntime(sub, { faults: faults as never });
+      const failed = await startRun(rt, IDEA_QUOTED, NO_REVIEW_OPTS);
+      expect(failed).toMatchObject({ status: 'failed', next: 'retry' });
+      const { runId } = failed;
+      const before = (await rt.jobs.listByRun(runId)).filter((r) => r.stage === stage).length;
+      await rt.close();
+
+      const child = spawn(
+        process.execPath,
+        [
+          '--disable-warning=ExperimentalWarning',
+          path.join(import.meta.dirname, 'fixtures', 'retry-child.ts'),
+          sub,
+          runId,
+        ],
+        {
+          env: {
+            ...process.env,
+            MASTRA_AGENT_THREAD_LEASE_TTL_MS: LEASE_TTL_MS,
+            FAKE_FAL_DELAY_MS: '3000',
+            LOG_LEVEL: 'silent',
+          },
+          stdio: 'ignore',
+        },
+      );
+      const config = testConfig(sub);
+      const db = await openDb(config.dbUrl);
+      const jobs = new JobsRepo(db);
+      const deadline = Date.now() + 60_000;
+      const stageRows = async () => (await jobs.listByRun(runId)).filter((r) => r.stage === stage);
+      while (!(await stageRows()).slice(before).some((r) => r.status === 'submitted' && r.request_id)) {
+        if (child.exitCode !== null || Date.now() > deadline) throw new Error('the retry submitted nothing');
+        await sleep(50);
+      }
+      child.kill('SIGKILL');
+      await new Promise((r) => child.once('exit', r));
+      const requestId = (await stageRows()).at(-1)!.request_id;
+      const submitted = await createMockProviders({ dir: mockDir(config) }).transport.submittedCount();
+
+      rt = await mockRuntime(sub, { delayMs: 3000 });
+      expect((await resumeRun(rt, runId, { maxWaitMs: 30_000 })).status).toBe('done');
+      const after = await stageRows();
+      expect(after).toHaveLength(before + 1);
+      expect(after.at(-1)).toMatchObject({ status: 'done', request_id: requestId });
+      if (stage === 'video') {
+        const now = await createMockProviders({ dir: mockDir(config) }).transport.submittedCount();
+        expect(now).toBe(submitted);
+      }
+      db.close();
+      await rt.close();
+    },
+    120_000,
+  );
 });

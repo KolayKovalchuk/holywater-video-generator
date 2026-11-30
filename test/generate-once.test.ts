@@ -1,6 +1,13 @@
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { GenerationFailedError, GenerationTimeoutError, TransientError } from '../src/core/errors.ts';
+import {
+  ConfigError,
+  GenerationFailedError,
+  GenerationTimeoutError,
+  SubmitRejectedError,
+  SubmitUnconfirmedError,
+  TransientError,
+} from '../src/core/errors.ts';
 import { silentLogger } from '../src/core/logger.ts';
 import { openDb } from '../src/db/db.ts';
 import { JobsRepo } from '../src/db/jobs.ts';
@@ -121,6 +128,49 @@ describe('generateOnce', () => {
     const { provider, calls } = fakeProvider({ submitErrors: 2 });
     await generateOnceQueued(deps(), id(), provider, { text: 'hi' }, opts);
     expect(calls.submit).toBe(3);
+  });
+
+  it.each([
+    ['a wrong key', new ConfigError('401')],
+    ['a rejected request', new SubmitRejectedError('422')],
+    ['an outage', new TransientError('503')],
+  ])('%s at submit leaves the attempt usable (D4)', async (_, error) => {
+    const bad = fakeProvider();
+    bad.provider.submit = async () => {
+      throw error;
+    };
+    await expect(generateOnceQueued(deps(), id(), bad.provider, { text: 'hi' }, opts)).rejects.toBe(error);
+    expect((await jobs.listByRun('run-1'))[0]).toMatchObject({ status: 'not_submitted', request_id: null });
+    const ok = fakeProvider();
+    await generateOnceQueued(deps(), id(), ok.provider, { text: 'hi' }, opts);
+    const all = await jobs.listByRun('run-1');
+    expect(all).toHaveLength(1);
+    expect(all[0]).toMatchObject({ status: 'done', error: null });
+  });
+
+  it('never submits twice when the reply to a submit is lost (D6)', async () => {
+    const lost = fakeProvider();
+    let accepted = 0;
+    lost.provider.submit = async () => {
+      accepted++;
+      throw new SubmitUnconfirmedError('socket hang up');
+    };
+    const run = () => generateOnceQueued(deps(), id(), lost.provider, { text: 'hi' }, opts);
+    await expect(run()).rejects.toBeInstanceOf(SubmitUnconfirmedError);
+    await expect(run()).rejects.toBeInstanceOf(SubmitUnconfirmedError);
+    expect(accepted).toBe(1);
+    expect((await jobs.listByRun('run-1'))[0]!.status).toBe('unconfirmed');
+  });
+
+  it('treats an unknown submit error as a lost reply (D6)', async () => {
+    const odd = fakeProvider();
+    odd.provider.submit = async () => {
+      throw new Error('something new');
+    };
+    await expect(generateOnceQueued(deps(), id(), odd.provider, { text: 'hi' }, opts)).rejects.toBeInstanceOf(
+      SubmitUnconfirmedError,
+    );
+    expect((await jobs.listByRun('run-1'))[0]!.status).toBe('unconfirmed');
   });
 
   it('keys include the run, stage, shot, attempt, model and request', async () => {
