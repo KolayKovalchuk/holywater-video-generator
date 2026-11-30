@@ -14,7 +14,10 @@ export type QueuedProvider<Req, Res> = {
   readonly model: string;
   /** The provider's endpoint, e.g. a fal endpoint ID. */
   readonly endpointId: string;
-  /** The request exactly as it will be sent: used for the idempotency key and stored in generation_jobs. */
+  /**
+   * The request used for the idempotency key and stored in generation_jobs. It is what is sent, except
+   * that a request with a local file (`SttRequest.audioFile`) is sent with the URL of the uploaded file.
+   */
   mapInput(req: Req): Record<string, unknown>;
   submit(req: Req): Promise<string>;
   /** Throws GenerationFailedError when the job failed or expired, TransientError on a network blip. */
@@ -44,6 +47,12 @@ export type TtsProvider = QueuedProvider<TtsRequest, TtsResult>;
 /** The STT request carries only the audio and fixed settings: never the expected line (ADR 0010). */
 export type SttRequest = {
   audioUrl: string;
+  /**
+   * A local audio file with the same sound as `audioUrl`, for a URL the model can't read (a clip's mp4).
+   * It is uploaded at submit and sent instead. `audioUrl` stays the request's identity, because an
+   * upload gets a new URL every time.
+   */
+  audioFile?: string | undefined;
   language: string;
 };
 export type SttWord = { text: string; start: number; end: number };

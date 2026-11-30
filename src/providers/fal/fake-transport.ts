@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import { GenerationFailedError } from '../../core/errors.ts';
 import type { FalTransport, MockResponder } from './transport.ts';
@@ -100,6 +101,14 @@ export function createFakeFalTransport(
       const requestId = `fake-${randomUUID()}`;
       await writeJob({ requestId, endpointId, index, input, createdAt: Date.now() });
       return requestId;
+    },
+    async upload(file, sourceUrl) {
+      await mkdir(filesDir, { recursive: true });
+      const copy = path.join(filesDir, `upload-${randomUUID()}${path.extname(file)}`);
+      await copyFile(file, copy);
+      // The sidecar with the words that can be heard comes along from the source.
+      await copyFile(`${fileURLToPath(sourceUrl)}.speech.json`, `${copy}.speech.json`);
+      return pathToFileURL(copy).href;
     },
     async status(_endpointId, requestId) {
       const job = await readJob(requestId);

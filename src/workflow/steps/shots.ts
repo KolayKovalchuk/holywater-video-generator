@@ -11,7 +11,7 @@ import {
 import { round } from '../../core/time.ts';
 import { downloadTo } from '../../generation/download.ts';
 import { generateOnceQueued } from '../../generation/generate-once.ts';
-import { probeMedia } from '../../media/index.ts';
+import { extractAudio, probeMedia } from '../../media/index.ts';
 import type { SttResult } from '../../providers/types.ts';
 import { leaksLine } from '../../text/leak.ts';
 import { parseLine } from '../../text/line.ts';
@@ -228,7 +228,7 @@ export function createVerifyClipAudioStep(deps: PipelineDeps) {
     outputSchema: ShotStateSchema,
     execute: async ({ inputData, tracingContext }) => {
       const s: ShotState = { ...inputData, useSound: false };
-      if (!s.ok || !s.videoUrl) return s; // the shot failed: shot_result reports it
+      if (!s.ok || !s.videoUrl || !s.file) return s; // the shot failed: shot_result reports it
       const label = `verify_clip_audio shot ${s.shotIndex + 1}`;
       if (!s.info?.audio) {
         deps.logger.info(`${label}: the clip has no audio`);
@@ -238,6 +238,9 @@ export function createVerifyClipAudioStep(deps: PipelineDeps) {
       const stt = deps.providers.stt(settings.stt.model);
       let result: SttResult;
       try {
+        // The audio as its own file: Scribe refuses the clip's mp4 (ADR 0016).
+        const audioFile = runPaths.clipAudio(s.ctx.runDir, s.shotIndex, s.attempt);
+        await extractAudio(s.file, audioFile);
         ({ result } = await generateOnceQueued(
           { ...deps, span: tracingContext?.currentSpan },
           {
@@ -249,7 +252,7 @@ export function createVerifyClipAudioStep(deps: PipelineDeps) {
             model: stt.model,
           },
           stt,
-          { audioUrl: s.videoUrl, language: settings.stt.language },
+          { audioUrl: s.videoUrl, audioFile, language: settings.stt.language },
           {
             timeoutMs: settings.stt.timeoutMs,
             pollIntervalMs: settings.pollIntervalMs,

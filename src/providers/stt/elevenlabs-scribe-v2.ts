@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { FalModelSpec } from '../fal/transport.ts';
 import type { SttRequest, SttResult } from '../types.ts';
 import { elevenlabsScribeV2Mock } from './elevenlabs-scribe-v2.mock.ts';
+import { uploadAudio } from './upload.ts';
 
 /**
  * ElevenLabs Scribe v2 on fal (ADR 0010). Schema: ./openapi/elevenlabs-scribe-v2.json.
@@ -48,6 +49,7 @@ export const elevenlabsScribeV2: FalModelSpec<SttRequest, SttResult> = {
     tag_audio_events: false,
     diarize: false,
   }),
+  upload: uploadAudio,
   outputSchema: ScribeOutputSchema,
   fromOutput: (raw) => mapScribeOutput(raw),
   mock: elevenlabsScribeV2Mock,

@@ -1,7 +1,13 @@
+import { writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SubmitUnconfirmedError, TransientError } from '../src/core/errors.ts';
+import {
+  ConfigError,
+  SubmitRejectedError,
+  SubmitUnconfirmedError,
+  TransientError,
+} from '../src/core/errors.ts';
 import { silentLogger } from '../src/core/logger.ts';
 import { openDb } from '../src/db/db.ts';
 import { JobsRepo } from '../src/db/jobs.ts';
@@ -96,6 +102,47 @@ describe('a fal submit is one HTTP request', () => {
     expect(sent[0]!.url).toBe('https://queue.fal.run/a/b');
     expect(JSON.parse(String(sent[0]!.init.body))).toEqual({ prompt: 'p' });
     expect(new Headers(sent[0]!.init.headers).get('authorization')).toBe('Key key');
+  });
+});
+
+describe('a fal upload', () => {
+  let dir: string;
+  let file: string;
+  beforeEach(async () => {
+    dir = await tempDir('hw-upload-');
+    file = path.join(dir, 'shot-1-try-1.mp3');
+    await writeFile(file, 'sound');
+  });
+  afterEach(async () => cleanup(dir));
+  const upload = () => createRealFalTransport('key').upload(file, 'https://cdn.example/clip.mp4');
+
+  it('sends the file under its .mp3 name and returns its URL', async () => {
+    const urls = { upload_url: 'https://put.example/x', file_url: 'https://cdn.example/x.mp3' };
+    const sent = stubNetwork(
+      () => json(200, urls),
+      () => json(200, {}),
+    );
+    expect(await upload()).toBe(urls.file_url);
+    expect(JSON.parse(String(sent[0]!.init.body))).toEqual({
+      content_type: 'audio/mpeg',
+      file_name: 'shot-1-try-1.mp3',
+    });
+    expect(sent[1]!.url).toBe(urls.upload_url);
+    expect(await (sent[1]!.init.body as unknown as Blob).text()).toBe('sound');
+  });
+
+  it.each([
+    [401, ConfigError],
+    [422, SubmitRejectedError],
+    [500, TransientError],
+  ])('HTTP %i is never a lost reply, because no job exists yet', async (status, type) => {
+    stubNetwork(() => json(status, { detail: 'x' }));
+    await expect(upload()).rejects.toBeInstanceOf(type);
+  });
+
+  it('a dropped connection is transient', async () => {
+    stubNetwork(fails(network({ code: 'ECONNRESET', syscall: 'read' })));
+    await expect(upload()).rejects.toBeInstanceOf(TransientError);
   });
 });
 

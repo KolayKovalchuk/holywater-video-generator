@@ -8,6 +8,11 @@ import type { JobState, QueuedProvider } from '../types.ts';
 export type FalTransport = {
   readonly kind: 'real' | 'fake';
   submit(endpointId: string, input: Record<string, unknown>): Promise<string>;
+  /**
+   * Uploads a local file and returns its URL. Free, and it creates no job. `sourceUrl` is where the
+   * sound came from: only the fake reads it, to find what can be "heard".
+   */
+  upload(file: string, sourceUrl: string): Promise<string>;
   status(endpointId: string, requestId: string): Promise<JobState>;
   result(endpointId: string, requestId: string): Promise<unknown>;
 };
@@ -41,6 +46,8 @@ export type FalModelSpec<Req, Res> = {
   /** The fal input schema, written from the model's OpenAPI schema. */
   inputSchema: z.ZodType<Record<string, unknown>>;
   toInput(req: Req): Record<string, unknown>;
+  /** Uploads the request's local file, if it has one, and returns the request to send. Called at submit only. */
+  upload?(req: Req, upload: FalTransport['upload']): Promise<Req>;
   /** The fal output schema, written from the model's OpenAPI schema. */
   outputSchema: z.ZodType;
   fromOutput(raw: unknown, req: Req): Res;
@@ -58,7 +65,10 @@ export function falProvider<Req, Res>(
     model: fake ? `mock:${spec.key}` : spec.key,
     endpointId: spec.endpointId,
     mapInput,
-    submit: (req) => transport.submit(spec.endpointId, mapInput(req)),
+    submit: async (req) => {
+      const ready = spec.upload ? await spec.upload(req, transport.upload) : req;
+      return transport.submit(spec.endpointId, mapInput(ready));
+    },
     status: (requestId) => transport.status(spec.endpointId, requestId),
     result: async (requestId, req) =>
       spec.fromOutput(await transport.result(spec.endpointId, requestId), req),

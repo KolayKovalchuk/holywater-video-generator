@@ -128,7 +128,7 @@ Latency is recorded in `generation_jobs`, one row per attempt, so totals per sho
 Probes the downloaded clip through the `media` module and checks: a video stream, length at least the planned length minus `DURATION_TOLERANCE_S` (0.3 s), and 9:16 within `ASPECT_TOLERANCE` (0.02). A failure regenerates that shot only, up to `VIDEO_MAX_ATTEMPTS` (3) attempts per shot, then `shot_result` fails the run with every attempt's problem. There is no VLM check ([cut corners](cut-corners.md)).
 
 ### `verify_clip_audio` — STT provider
-Runs once per shot, after `qc_video` accepted a clip and before `shot_result`. What it decides and why: [ADR 0016](adr/0016-clip-sound-under-the-voiceover.md). It sends the clip's URL through `SttProvider` and normalises the transcript as `verify_audio` does; any token left sets `useSound` to false in `ShotDoneSchema`, and the log shows what was heard. Its `generation_jobs` row has the shot and the number of the accepted video attempt. It writes no `verify_decisions` row: those are verdicts on voiceover takes.
+Runs once per shot, after `qc_video` accepted a clip and before `shot_result`. What it decides and why: [ADR 0016](adr/0016-clip-sound-under-the-voiceover.md). It extracts the clip's audio to `work/shot-<k>-try-<n>.mp3` and sends that through `SttProvider`, because Scribe refuses an mp4 (HTTP 422 `unsupported_audio_format`). The file is uploaded to fal's storage inside the submit, so a resume that polls a known `request_id` uploads nothing. An upload's URL is new each time, so the idempotency key and `input_json` hold the clip's URL, and the job itself gets the upload's URL. The step normalises the transcript as `verify_audio` does; any token left sets `useSound` to false in `ShotDoneSchema`, and the log shows what was heard. Its `generation_jobs` row has the shot and the number of the accepted video attempt. It writes no `verify_decisions` row: those are verdicts on voiceover takes.
 
 ### `assemble` — FFmpeg
 Where FFmpeg comes from, how media is probed, the start check and the re-encode rule: [ADR 0012](adr/0012-assembly-ffmpeg-cli.md). `assemble`, `qc_video` and `qc_final` call FFmpeg and the probe only through the `media` module ([`src/media/`](../src/media/)), never through a child process or node-av of their own.
@@ -146,7 +146,7 @@ Output `RunOutputSchema`. Runs the checks of [ADR 0013](adr/0013-final-probe-che
 
 Each model is one spec in `src/providers/<tts|stt|video>/`: its fal endpoint, input mapper, output mapper and mock, with the model's fal OpenAPI schema saved next to it in `openapi/`. A test checks every mapper's output against that schema. Config picks a spec by key (`TTS_MODEL`, `STT_MODEL`, `VIDEO_MODEL`); `LLM_MODEL` is a Mastra model router string.
 
-`--mock` swaps the fal transport for an offline fake that runs each model's mock: the real mappers still run. Mock jobs are recorded as `mock:<model>`, so they never mix with paid jobs. A mock TTS take is a tone with a sidecar file holding the words it "speaks", and a mock clip has a sidecar too (empty unless a test fills it); the mock STT "hears" either by reading the sidecar from the audio URL, so the STT request still carries only the URL.
+`--mock` swaps the fal transport for an offline fake that runs each model's mock: the real mappers still run. Mock jobs are recorded as `mock:<model>`, so they never mix with paid jobs. A mock TTS take is a tone with a sidecar file holding the words it "speaks", and a mock clip has a sidecar too (empty unless a test fills it); a fake upload copies the sidecar along. The mock STT "hears" any of them by reading the sidecar from the audio URL, so the STT request still carries only the URL.
 
 ## Run folder
 `runs/<runId>/` holds the run's media files and saved reports:
@@ -155,6 +155,7 @@ Each model is one spec in `src/providers/<tts|stt|video>/`: its fal endpoint, in
 | --- | --- |
 | `audio/take-<n>.mp3` | every TTS take, numbered across review rounds |
 | `shots/shot-<k>-try-<n>.mp4` | every video attempt, as downloaded |
+| `work/shot-<k>-try-<n>.mp3` | the accepted clip's own audio, as sent to STT |
 | `work/subtitles.ass` | the subtitle file for the burn-in |
 | `final.mp4` | the result |
 | `report_<UTC time>.md` | one per `generate`, `resume` or `review` that ended, e.g. `report_2026-11-30T15-43-07-130Z.md` ([Observability](#observability)) |
@@ -199,7 +200,7 @@ Downloads go to a `.part` file first and are skipped when the file is already th
 | `ingest` | empty, over 1,000 characters, or over 3 sentences | fail fast; the CLI exits 2 before starting | 0 |
 | `parse_line` | empty line | fail | 0 |
 | `script` | schema failure, refusal, `[LINE]` or the line in the output | new attempt with the problem as feedback | 3 attempts, then fail |
-| `tts`, `verify_audio`, `video`, `verify_clip_audio` | 429 or no connection on a submit | retry with exponential backoff in `generateOnce` | 3 retries, then fail the run; the attempt is not used up |
+| `tts`, `verify_audio`, `video`, `verify_clip_audio` | 429 or no connection on a submit, or any network error, 429 or 5xx on an upload | retry with exponential backoff in `generateOnce` | 3 retries, then fail the run; the attempt is not used up |
 | `tts`, `verify_audio`, `video`, `verify_clip_audio` | network error, 429 or 5xx while polling | poll again 2 s later, on top of the fal client's own retries | 10 failed polls in a row; the next one fails the run, and the job row stays `submitted` for `pnpm resume` |
 | `tts`, `verify_audio`, `video`, `verify_clip_audio` | network error, 429 or 5xx while fetching the result | retry with exponential backoff in `generateOnce` | 3 retries, then the job counts as failed |
 | any paid call | wrong key, refused request, or no connection, before a job exists (a refused request: not at `verify_clip_audio`) | fail the run; the attempt is not used up | `pnpm resume` |
@@ -212,7 +213,7 @@ Downloads go to a `.part` file first and are skipped when the file is already th
 | `qc_video` | short, not 9:16, no video stream | regenerate that shot only | 3 per shot, then fail |
 | any paid call except `verify_clip_audio` | no result within its timeout (LLM 60 s, TTS and STT 5 min, video 15 min) | fail the run; the job row stays `submitted` | `pnpm resume` polls it again |
 | `verify_clip_audio` | words heard | the clip's sound is left out | 0 |
-| `verify_clip_audio` | no verdict: the job failed or expired, the request was refused, the reply was lost, a timeout, an unreadable answer | the clip's sound is left out; an `unconfirmed` row does not make a resume need `--retry` | 0 |
+| `verify_clip_audio` | no verdict: the job failed or expired, the request was refused, the reply was lost, a timeout, an unreadable answer, or the clip's audio could not be extracted | the clip's sound is left out; an `unconfirmed` row does not make a resume need `--retry` | 0 |
 | `assemble` | FFmpeg error | fail with FFmpeg's stderr | 0 |
 | `qc_final` | any check | fail with the check report, no regeneration | 0 |
 | start | missing key, unknown model, FFmpeg missing or without `subtitles` | exit 2 before the run starts | 0 |

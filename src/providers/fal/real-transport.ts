@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import { ApiError, createFalClient } from '@fal-ai/client';
 import {
   ConfigError,
@@ -80,6 +82,19 @@ export function classifyFalError(error: unknown, phase: Phase, endpointId: strin
   return error instanceof Error ? error : new Error(text);
 }
 
+/** An upload creates no job, so whatever goes wrong, nothing was paid for and it may be sent again. */
+function classifyUploadError(error: unknown): Error {
+  if (!(error instanceof ApiError)) {
+    return new TransientError(`fal upload: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  const { status } = error;
+  const msg = `fal upload: HTTP ${status}: ${detail(error)}`;
+  if (status === 401 || status === 403) return new ConfigError(`${msg}. Check FAL_KEY.`);
+  return status >= 500 || status === 429 || status === 408
+    ? new TransientError(msg)
+    : new SubmitRejectedError(msg);
+}
+
 /**
  * The client repeats a failed queue call up to 3 times, also one whose reply was lost, and its
  * `retry` option does not reach queue calls. The only thing that stops it is an aborted signal, so a
@@ -101,6 +116,15 @@ export function createRealFalTransport(apiKey: string): FalTransport {
         return r.request_id;
       } catch (error) {
         throw classifyFalError(error, 'submit', endpointId);
+      }
+    },
+    async upload(file) {
+      // A File with a name: with none, the client names it after its type (`.mpeg`), which Scribe refuses.
+      const audio = new File([await readFile(file)], path.basename(file), { type: 'audio/mpeg' });
+      try {
+        return await fal.storage.upload(audio);
+      } catch (error) {
+        throw classifyUploadError(error);
       }
     },
     async status(endpointId, requestId) {

@@ -1,8 +1,9 @@
 import { existsSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { audioLevelsDb } from '../src/media/index.ts';
+import { audioLevelsDb, probeMedia } from '../src/media/index.ts';
 import { createMockLlm, mockScriptResponder } from '../src/providers/llm/mock-llm.ts';
 import { containsLine } from '../src/text/leak.ts';
 import { LINE_PLACEHOLDER, parseLine } from '../src/text/line.ts';
@@ -389,18 +390,24 @@ describe('pipeline (mock providers)', () => {
     expect((await stageRows(out.runId, 'verify_clip_audio')).map((r) => r.attempt)).toEqual([2]);
   });
 
-  it('the clip STT request never contains the line, only the clip URL and fixed settings', async () => {
+  it('the clip STT request never contains the line, and the clip is sent as an uploaded mp3', async () => {
     rt = await mockRuntime(dir);
     const out = await startRun(rt, IDEA_QUOTED, REVIEW_OPTS);
     const [video] = await stageRows(out.runId, 'video');
     const [row] = await stageRows(out.runId, 'verify_clip_audio');
     expect(containsLine(row!.input_json!, LINE)).toBe(false);
-    expect(JSON.parse(row!.input_json!)).toEqual({
-      audio_url: JSON.parse(video!.output_json!).videoUrl,
-      language_code: 'en',
-      tag_audio_events: false,
-      diarize: false,
-    });
+    const settings = { language_code: 'en', tag_audio_events: false, diarize: false };
+    // The row keeps the clip's URL, which stays the same when a resume uploads the mp3 again.
+    const clipUrl = JSON.parse(video!.output_json!).videoUrl;
+    expect(JSON.parse(row!.input_json!)).toEqual({ audio_url: clipUrl, ...settings });
+    // What was really sent.
+    const job = path.join(mockDir(rt.config), 'jobs', `${row!.request_id}.json`);
+    const sent = JSON.parse(await readFile(job, 'utf8')).input;
+    expect(sent).toEqual({ audio_url: expect.stringMatching(/\/upload-.*\.mp3$/), ...settings });
+    const info = await probeMedia(fileURLToPath(sent.audio_url));
+    const clip = await probeMedia(fileURLToPath(clipUrl));
+    expect(info.videoStreams).toBe(0);
+    expect(Math.abs(info.durationS - clip.durationS)).toBeLessThan(0.2);
   });
 
   it('the video prompt asks for ambient sound only', async () => {

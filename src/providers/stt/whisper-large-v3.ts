@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { FalModelSpec } from '../fal/transport.ts';
 import type { SttRequest, SttResult } from '../types.ts';
+import { uploadAudio } from './upload.ts';
 import { whisperLargeV3Mock } from './whisper-large-v3.mock.ts';
 
 /**
@@ -52,6 +53,7 @@ export const whisperLargeV3: FalModelSpec<SttRequest, SttResult> = {
     diarize: false,
     prompt: '',
   }),
+  upload: uploadAudio,
   outputSchema: WhisperOutputSchema,
   fromOutput: (raw) => mapWhisperOutput(raw),
   mock: whisperLargeV3Mock,
