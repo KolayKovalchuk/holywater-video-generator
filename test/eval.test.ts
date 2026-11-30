@@ -60,6 +60,22 @@ describe('eval harness (mock providers)', () => {
       metrics,
     );
     expect(md).toContain('| Verbatim pass (STT matched a take within the cap) | 50% (1/2) |');
+    // A resumed job has no latency: it must not pull the average down as a 0.
+    const [m] = metrics.slice(-1);
+    const row = (await rt.jobs.listByRun(m!.runId)).find((r) => r.stage === 'video')!;
+    await rt.jobs.update(row.id, { latency_ms: 4_000 });
+    const resumed = await startRun(rt, ideas[1]!.idea, NO_REVIEW_OPTS);
+    const other = (await rt.jobs.listByRun(resumed.runId)).find((r) => r.stage === 'video')!;
+    const recompute = async (latency: number | null) => {
+      await rt.jobs.update(other.id, { latency_ms: latency });
+      const ms = [];
+      for (const runId of [m!.runId, resumed.runId]) ms.push(await runMetrics(rt, { id: 'x', runId }));
+      const meta = { label: 't', kind: 'full', mode: 'mock', date: 'now', models: {} } as const;
+      return renderReport({ ...meta, falseFailure: { reviews: 0, approved: 0 } }, [], ms);
+    };
+    expect(await recompute(null)).toContain('| video | 1.00 / 1 | 0 | 4.0 s |');
+    expect(await recompute(2_000)).toContain('| video | 1.00 / 1 | 0 | 3.0 s |');
+
     const list = parseRunList(md);
     expect(list.runs.map((r) => r.runId)).toEqual(metrics.map((m) => m.runId));
   });

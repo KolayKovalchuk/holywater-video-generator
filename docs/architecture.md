@@ -180,7 +180,7 @@ Downloads go to a `.part` file first and are skipped when the file is already th
   | `status` | `submitting` → `submitted` → `done`, or `failed` / `expired`; `not_submitted` and `unconfirmed` when the submit itself failed |
   | `input_json`, `output_json` | the mapped request and the mapped result |
   | `error` | why an attempt failed |
-  | `latency_ms` | submit (or call) to result |
+  | `latency_ms` | submit (or call) to result; null if a resume finished the job, or it was reused |
   | `reused_from` | the row a reused result came from |
   | `created_at`, `updated_at` | ISO timestamps |
 

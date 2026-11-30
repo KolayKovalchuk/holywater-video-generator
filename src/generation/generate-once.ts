@@ -103,7 +103,6 @@ async function reuseFromEarlierRun<R>(
   const job = await deps.jobs.insert({ ...id, ...keys, input: request }, 'done', {
     request_id: earlier.request_id,
     output_json: earlier.output_json,
-    latency_ms: 0,
     reused_from: earlier.id,
   });
   deps.logger.info(`${label(id)}: reused a finished job from an earlier run`, { from: earlier.id });
@@ -141,6 +140,9 @@ export async function generateOnceQueued<Req, Res>(
 
   const started = Date.now();
   let requestId = row?.request_id ?? null;
+  // A job that another process submitted was not watched from its start, so its latency is unknown.
+  const resumed = requestId !== null;
+  const latencyMs = () => (resumed ? null : Date.now() - started);
 
   if (!row) {
     row = await deps.jobs.insert({ ...id, ...keys, input: request }, 'submitting');
@@ -198,7 +200,7 @@ export async function generateOnceQueued<Req, Res>(
         await deps.jobs.update(row.id, {
           status: error.expired ? 'expired' : 'failed',
           error: error.message,
-          latency_ms: Date.now() - started,
+          latency_ms: latencyMs(),
         });
         throw error;
       }
@@ -234,7 +236,7 @@ export async function generateOnceQueued<Req, Res>(
       await deps.jobs.update(row.id, {
         status: failed.expired ? 'expired' : 'failed',
         error: failed.message,
-        latency_ms: Date.now() - started,
+        latency_ms: latencyMs(),
       });
     }
     throw failed;
@@ -243,9 +245,9 @@ export async function generateOnceQueued<Req, Res>(
   await deps.jobs.update(row.id, {
     status: 'done',
     output_json: JSON.stringify(result),
-    latency_ms: Date.now() - started,
+    latency_ms: latencyMs(),
   });
-  deps.logger.info(`${what}: done`, { latency_ms: Date.now() - started });
+  deps.logger.info(`${what}: done`, { latency_ms: latencyMs() ?? undefined });
   const finished = (await deps.jobs.findByKey(keys.idempotencyKey)) ?? row;
   return { result, job: finished, reused: false };
 }

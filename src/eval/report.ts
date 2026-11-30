@@ -71,9 +71,10 @@ function stageTable(metrics: RunMetrics[]): string[] {
     const attempts = st.map((x) => x.attempts);
     const totalAttempts = attempts.reduce((a, b) => a + b, 0);
     if (totalAttempts === 0) continue;
+    const timed = st.reduce((a, x) => a + x.timed, 0);
     lines.push(
       `| ${s} | ${avg(attempts).toFixed(2)} / ${Math.max(...attempts)} | ${st.reduce((a, x) => a + x.failed, 0)} | ` +
-        `${sec(st.reduce((a, x) => a + x.latencyMs, 0) / totalAttempts)} |`,
+        `${timed === 0 ? '–' : sec(st.reduce((a, x) => a + x.latencyMs, 0) / timed)} |`,
     );
   }
   return lines;

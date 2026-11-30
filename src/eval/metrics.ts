@@ -7,7 +7,8 @@ import type { Runtime } from '../workflow/runtime.ts';
  * report stores only run IDs, so every number traces back to the database.
  */
 
-export type StageStats = { attempts: number; failed: number; latencyMs: number };
+/** `timed`: the attempts that have a latency. A resumed job has none. */
+export type StageStats = { attempts: number; failed: number; timed: number; latencyMs: number };
 
 export type RunMetrics = {
   id: string;
@@ -37,6 +38,7 @@ function stageStats(rows: JobRow[], stage: string): StageStats {
   return {
     attempts: r.length,
     failed: r.filter((x) => x.status === 'failed' || x.status === 'expired').length,
+    timed: r.filter((x) => x.latency_ms !== null).length,
     latencyMs: r.reduce((s, x) => s + (x.latency_ms ?? 0), 0),
   };
 }

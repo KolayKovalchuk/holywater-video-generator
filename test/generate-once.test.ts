@@ -106,6 +106,46 @@ describe('generateOnce', () => {
     expect(r.result.url).toBe('https://x/req-1');
   });
 
+  it.each([
+    ['done', false],
+    ['failed', true],
+  ] as const)(
+    'stores no latency for a resumed job that ends %s: nobody watched all of it',
+    async (status, failResult) => {
+      const first = fakeProvider({ pendingPolls: 1_000_000 });
+      await expect(
+        generateOnceQueued(deps(), id(), first.provider, { text: 'hi' }, { ...opts, timeoutMs: 30 }),
+      ).rejects.toBeInstanceOf(GenerationTimeoutError);
+      const second = fakeProvider({ failResult });
+      await generateOnceQueued(deps(), id(), second.provider, { text: 'hi' }, opts).catch(() => undefined);
+      expect((await jobs.listByRun('run-1'))[0]).toMatchObject({ status, latency_ms: null });
+    },
+  );
+
+  it('a resumed job that fal reports as failed stores no latency either', async () => {
+    const first = fakeProvider({ pendingPolls: 1_000_000 });
+    await expect(
+      generateOnceQueued(deps(), id(), first.provider, { text: 'hi' }, { ...opts, timeoutMs: 30 }),
+    ).rejects.toBeInstanceOf(GenerationTimeoutError);
+    const second = fakeProvider();
+    second.provider.status = async () => {
+      throw new GenerationFailedError('model failed');
+    };
+    await generateOnceQueued(deps(), id(), second.provider, { text: 'hi' }, opts).catch(() => undefined);
+    expect((await jobs.listByRun('run-1'))[0]).toMatchObject({ status: 'failed', latency_ms: null });
+  });
+
+  it('an attempt that submits on resume is timed from that submit', async () => {
+    const bad = fakeProvider();
+    bad.provider.submit = async () => {
+      throw new ConfigError('401');
+    };
+    await generateOnceQueued(deps(), id(), bad.provider, { text: 'hi' }, opts).catch(() => undefined);
+    await generateOnceQueued(deps(), id(), fakeProvider().provider, { text: 'hi' }, opts);
+    const [row] = await jobs.listByRun('run-1');
+    expect(row!.latency_ms).toEqual(expect.any(Number));
+  });
+
   it('marks a failed job and throws GenerationFailedError; the same attempt stays failed', async () => {
     const { provider } = fakeProvider({ failResult: true });
     await expect(generateOnceQueued(deps(), id(), provider, { text: 'hi' }, opts)).rejects.toBeInstanceOf(
@@ -192,7 +232,7 @@ describe('generateOnce', () => {
     expect(r.reused).toBe(true);
     expect(calls.submit).toBe(1);
     const [row] = await jobs.listByRun('run-2');
-    expect(row).toMatchObject({ status: 'done' });
+    expect(row).toMatchObject({ status: 'done', latency_ms: null });
     expect(row!.reused_from).toBeTruthy();
   });
 
