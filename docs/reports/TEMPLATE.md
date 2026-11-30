@@ -2,7 +2,7 @@
 
 <!--
 How to use
-- One file per long run: docs/reports/YYYY-MM-DD-<slug>.md. Copy this file and delete the comments.
+- One file per long run: docs/reports/NN-YYYY-MM-DD-<slug>.md, NN being the next free number. Copy this file and delete the comments.
 - Reader: the author and outside reviewers. It must make sense to someone who was not there:
   no chat references, no questions to one person, nothing that is not in the repo.
 - A report is a snapshot of one commit. It is not updated when the code changes: the next report says what changed.

@@ -4,7 +4,7 @@
 | --- | --- |
 | Date | 2026-11-30 |
 | Branch and commit | `feat/pipeline-build` at `a7aaf75`, compared with `6c4b754` (the code of `ae97029` plus the first report) |
-| Goal | Fix D1–D6 from the [first report](2026-11-30-pipeline-build.md), each with tests |
+| Goal | Fix D1–D6 from the [first report](01-2026-11-30-pipeline-build.md), each with tests |
 | Result | Done offline. One part of D4 is left: the keys are still not tried out before a run |
 | Paid spend | None: no paid call was made |
 | Work split | The author chose which defects to fix. Claude Code designed and wrote the fixes, the tests and this report |
@@ -155,7 +155,7 @@ Defects from earlier reports:
 
 ## 8. Cost and latency
 
-Nothing was paid, so nothing was measured. List-price estimates for a run: [first report](2026-11-30-pipeline-build.md), section 8. What changed:
+Nothing was paid, so nothing was measured. List-price estimates for a run: [first report](01-2026-11-30-pipeline-build.md), section 8. What changed:
 
 - A `--retry` after the shot cap can cost as much as the shot's first set of tries: up to $5.53 for a 15 s shot at 1080p (3 × 15 s, estimate).
 - A job submitted again after a lost reply is recorded once, so a double payment does not show in `cost_usd`. The row's note says it may have happened.
@@ -183,7 +183,7 @@ Nothing was paid, so nothing was measured. List-price estimates for a run: [firs
 
 ## 11. What could be added
 
-Nothing new beyond the [first report](2026-11-30-pipeline-build.md), section 11, where the maximum cost per run is now the most useful. Effort S. One addition: the mutation check of section 4 as a script in the repo, so it can be repeated. Effort S.
+Nothing new beyond the [first report](01-2026-11-30-pipeline-build.md), section 11, where the maximum cost per run is now the most useful. Effort S. One addition: the mutation check of section 4 as a script in the repo, so it can be repeated. Effort S.
 
 ## 12. Next steps and open decisions
 
