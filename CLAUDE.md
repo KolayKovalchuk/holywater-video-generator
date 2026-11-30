@@ -144,5 +144,5 @@ Don't write Mastra code from memory, old examples, blog posts or the latest onli
 
 ## Git
 
-- Work on `develop`. Pull requests go to `master`.
+- Work on a feature branch (`feat/<topic>`). Pull requests go to `develop`. Never push to `develop` or `master` directly; the owner merges `develop` to `master`.
 - Commit messages use a type prefix, for example `docs: ...` or `feat: ...`.
