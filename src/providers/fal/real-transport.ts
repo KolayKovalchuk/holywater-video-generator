@@ -9,8 +9,9 @@ import {
 import type { FalTransport } from './transport.ts';
 
 /**
- * The real fal queue through `@fal-ai/client`. The client's own retries are off: generateOnce owns
- * retries and backoff, so a retry policy lives in one place.
+ * The real fal queue through `@fal-ai/client`. A submit is one HTTP request: generateOnce decides
+ * whether it may be sent again. The client's own retries stay on for polling and fetching, which
+ * only read.
  */
 
 type Phase = 'submit' | 'status' | 'result';
@@ -24,7 +25,7 @@ function detail(error: ApiError<unknown>): string {
 }
 
 // Errors raised before a connection exists, so the request was never delivered. The same set that
-// `@fal-ai/client` uses to decide whether it may send a request again to its backup domain.
+// `@fal-ai/client` uses to decide whether it may send a polling request to its backup domain.
 const CONNECTION_CODES = new Set([
   'ECONNABORTED',
   'ECONNREFUSED',
@@ -79,13 +80,24 @@ export function classifyFalError(error: unknown, phase: Phase, endpointId: strin
   return error instanceof Error ? error : new Error(text);
 }
 
+/**
+ * The client repeats a failed queue call up to 3 times, also one whose reply was lost, and its
+ * `retry` option does not reach queue calls. The only thing that stops it is an aborted signal, so a
+ * submit carries one that is aborted from the start, and `fetch` never sees it: the request is sent,
+ * its reply is read in full, and an error is final.
+ */
+const NEVER_REPEAT = AbortSignal.abort();
+
 export function createRealFalTransport(apiKey: string): FalTransport {
-  const fal = createFalClient({ credentials: apiKey, retry: { maxRetries: 0 } });
+  const fal = createFalClient({
+    credentials: apiKey,
+    fetch: (url, init) => fetch(url, { ...init, signal: null }),
+  });
   return {
     kind: 'real',
     async submit(endpointId, input) {
       try {
-        const r = await fal.queue.submit(endpointId, { input });
+        const r = await fal.queue.submit(endpointId, { input, abortSignal: NEVER_REPEAT });
         return r.request_id;
       } catch (error) {
         throw classifyFalError(error, 'submit', endpointId);
