@@ -1,5 +1,5 @@
 # 0006 — Gemini Omni Flash 1.2 for dev and final videos, Seedance 2.0 as fallback
-Status: Accepted
+Status: Partly superseded by [0016](0016-clip-sound-under-the-voiceover.md)
 Date: 2026-11-29
 ## Context
 Each video is 1–2 shots, 8–30 s in total, 9:16. Models are called through fal and picked in config ([ADR 0005](0005-video-provider-fal.md)), so the model can change without code changes. The audio is a separate TTS voiceover (D3, see [ADR 0002](0002-voiceover-no-lip-sync.md)), so the model's own audio is not needed. The development budget is $20–30.

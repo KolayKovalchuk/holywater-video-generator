@@ -1,5 +1,5 @@
 # 0011 — Claude Haiku 5.5 for the script stage, behind our own LlmProvider
-Status: Accepted
+Status: Partly superseded by [0014](0014-llm-sees-an-idea-without-quotes.md) and [0015](0015-any-router-model-as-script-llm.md)
 Date: 2026-11-30
 ## Context
 The `script` stage turns the idea into 1–2 shots, each with a visual prompt, as JSON checked against a zod schema. Most of what the plan first gave this stage is now decided elsewhere: the line by a regex ([ADR 0001](0001-spoken-line-marked-by-quotes.md)), the voice in config ([ADR 0008](0008-tts-minimax-speech-02-hd.md)), shot lengths and the number of shots by the voiceover's length ([ADR 0007](0007-voiceover-separate-tts.md), [ADR 0006](0006-video-models.md)). What is left:

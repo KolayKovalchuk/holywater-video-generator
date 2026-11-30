@@ -1,0 +1,272 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Queue OpenAPI for bytedance/seedance-2.0/text-to-video",
+    "version": "1.0.0",
+    "description": "The OpenAPI schema for the bytedance/seedance-2.0/text-to-video queue.",
+    "x-fal-metadata": {
+      "endpointId": "bytedance/seedance-2.0/text-to-video",
+      "category": "text-to-video",
+      "thumbnailUrl": "https://v3b.fal.media/files/b/0a9c2f13/XcRHMX9gZIMSYL7ImArbn_ed7636768b1f41d286c66ed5ebc0521d.jpg",
+      "playgroundUrl": "https://fal.ai/models/bytedance/seedance-2.0/text-to-video",
+      "documentationUrl": "https://fal.ai/models/bytedance/seedance-2.0/text-to-video/api",
+      "about": "Text To Video"
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "apiKeyAuth": { "type": "apiKey", "in": "header", "name": "Authorization", "description": "Fal Key" }
+    },
+    "schemas": {
+      "QueueStatus": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string", "enum": ["IN_QUEUE", "IN_PROGRESS", "COMPLETED"] },
+          "request_id": { "type": "string", "description": "The request id." },
+          "response_url": { "type": "string", "description": "The response url." },
+          "status_url": { "type": "string", "description": "The status url." },
+          "cancel_url": { "type": "string", "description": "The cancel url." },
+          "logs": { "type": "object", "description": "The logs.", "additionalProperties": true },
+          "metrics": { "type": "object", "description": "The metrics.", "additionalProperties": true },
+          "queue_position": { "type": "integer", "description": "The queue position." }
+        },
+        "required": ["status", "request_id"]
+      },
+      "Seedance20TextToVideoInput": {
+        "properties": {
+          "codec": {
+            "description": "'auto' uses the default video codec; US backend output is kept unchanged. 'H264' and 'H265' select H.264 and H.265 respectively.",
+            "default": "auto",
+            "title": "Codec",
+            "enum": ["auto", "H264", "H265"],
+            "type": "string",
+            "examples": ["auto", "H264", "H265"]
+          },
+          "resolution": {
+            "description": "Video resolution - 480p for faster generation, 720p for balance, 1080p for high quality, 4k for highest quality.",
+            "default": "720p",
+            "title": "Resolution",
+            "enum": ["480p", "720p", "1080p", "4k"],
+            "type": "string"
+          },
+          "bitrate_mode": {
+            "description": "Output bitrate mode. 'high' requests a higher-quality, larger-file encode from the model; 'standard' uses the default bitrate.",
+            "default": "standard",
+            "title": "Bitrate Mode",
+            "enum": ["standard", "high"],
+            "type": "string",
+            "examples": ["standard"]
+          },
+          "prompt": {
+            "description": "The text prompt used to generate the video",
+            "title": "Prompt",
+            "type": "string",
+            "examples": [
+              "An octopus finds a football in the ocean and excitedly calls its octopus friends to come and play. Cut scene to an octopus football game under the sea."
+            ]
+          },
+          "generate_audio": {
+            "description": "Whether to generate synchronized audio for the video, including sound effects, ambient sounds, and lip-synced speech. The cost of video generation is the same regardless of whether audio is generated or not.",
+            "default": true,
+            "title": "Generate Audio",
+            "type": "boolean"
+          },
+          "aspect_ratio": {
+            "description": "The aspect ratio of the generated video. Use 16:9 for landscape, 9:16 for portrait/vertical, 1:1 for square, 21:9 for ultrawide cinematic, or auto to let the model decide.",
+            "default": "auto",
+            "title": "Aspect Ratio",
+            "enum": ["auto", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
+            "type": "string"
+          },
+          "return_last_frame": {
+            "description": "If true, also return the last frame of the generated video as an image.",
+            "default": false,
+            "title": "Return Last Frame",
+            "type": "boolean"
+          },
+          "end_user_id": {
+            "description": "The unique user ID of the end user.",
+            "title": "End User Id",
+            "anyOf": [{ "type": "string" }, { "type": "null" }]
+          },
+          "duration": {
+            "description": "Duration of the video in seconds. Supports 4 to 15 seconds, or auto to let the model decide based on the prompt.",
+            "default": "auto",
+            "title": "Duration",
+            "enum": ["auto", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"],
+            "type": "string"
+          }
+        },
+        "required": ["prompt"],
+        "title": "Seedance2T2VInput",
+        "x-fal-order-properties": [
+          "prompt",
+          "resolution",
+          "duration",
+          "aspect_ratio",
+          "generate_audio",
+          "bitrate_mode",
+          "codec",
+          "return_last_frame",
+          "end_user_id"
+        ],
+        "type": "object"
+      },
+      "Seedance20TextToVideoOutput": {
+        "properties": {
+          "seed": {
+            "description": "The seed used for generation.",
+            "title": "Seed",
+            "type": "integer",
+            "examples": [42]
+          },
+          "video": {
+            "description": "The generated video file.",
+            "$ref": "#/components/schemas/File",
+            "examples": [
+              {
+                "url": "https://storage.googleapis.com/falserverless/example_outputs/bytedance/seedance_2/output.mp4"
+              }
+            ]
+          },
+          "last_frame": {
+            "description": "The last frame of the generated video, when return_last_frame is true.",
+            "anyOf": [{ "$ref": "#/components/schemas/File" }, { "type": "null" }]
+          }
+        },
+        "required": ["video", "seed"],
+        "title": "Seedance2VideoOutput",
+        "x-fal-order-properties": ["video", "seed", "last_frame"],
+        "type": "object"
+      },
+      "File": {
+        "properties": {
+          "url": {
+            "description": "The URL where the file can be downloaded from.",
+            "title": "Url",
+            "type": "string"
+          },
+          "file_size": {
+            "description": "The size of the file in bytes.",
+            "title": "File Size",
+            "anyOf": [{ "type": "integer" }, { "type": "null" }],
+            "examples": [4404019]
+          },
+          "content_type": {
+            "description": "The mime type of the file.",
+            "title": "Content Type",
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "examples": ["image/png"]
+          },
+          "file_name": {
+            "description": "The name of the file. It will be auto-generated if not provided.",
+            "title": "File Name",
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "examples": ["z9RV14K95DvU.png"]
+          }
+        },
+        "required": ["url"],
+        "title": "File",
+        "x-fal-order-properties": ["url", "content_type", "file_name", "file_size"],
+        "type": "object"
+      }
+    }
+  },
+  "paths": {
+    "/bytedance/seedance-2.0/text-to-video/requests/{request_id}/status": {
+      "get": {
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "description": "Request ID" }
+          },
+          {
+            "name": "logs",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "description": "Whether to include logs (`1`) in the response or not (`0`)."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request status.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/QueueStatus" } } }
+          }
+        }
+      }
+    },
+    "/bytedance/seedance-2.0/text-to-video/requests/{request_id}/cancel": {
+      "put": {
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "description": "Request ID" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request was cancelled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "description": "Whether the request was cancelled successfully."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/bytedance/seedance-2.0/text-to-video": {
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/Seedance20TextToVideoInput" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The request status.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/QueueStatus" } } }
+          }
+        }
+      }
+    },
+    "/bytedance/seedance-2.0/text-to-video/requests/{request_id}": {
+      "get": {
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "description": "Request ID" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result of the request.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Seedance20TextToVideoOutput" } }
+            }
+          }
+        }
+      }
+    }
+  },
+  "servers": [{ "url": "https://queue.fal.run" }],
+  "security": [{ "apiKeyAuth": [] }]
+}

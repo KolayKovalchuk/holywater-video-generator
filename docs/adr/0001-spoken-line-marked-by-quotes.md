@@ -2,7 +2,7 @@
 Status: Accepted
 Date: 2026-11-28
 ## Context
-The input is a 1–3 sentence idea, and the line in it must be spoken word for word. The pipeline needs a rule for which words are the line. The PoC must run with no human in the loop, and there are 19 hours to build it.
+The input is a 1–3 sentence idea, and the line in it must be spoken word for word. The pipeline needs a rule for which words are the line. The PoC must run with no human in the loop.
 ## Decision
 The text in double quotes is the line. With no quotes, the whole input is the line. One regex handles it: no LLM, no guessing, no failure case.
 ## Alternatives

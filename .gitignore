@@ -1,5 +1,6 @@
 node_modules/
 runs/
+.mastra/
 .env
 .env.*
 !.env.example

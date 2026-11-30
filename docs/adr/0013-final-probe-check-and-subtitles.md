@@ -1,5 +1,5 @@
 # 0013 — `qc_final` checks the final file with probe only; subtitles on by default
-Status: Accepted
+Status: Partly superseded by [0016](0016-clip-sound-under-the-voiceover.md)
 Date: 2026-11-30
 ## Context
 `verify_audio` checks each TTS take with STT before any video is generated ([ADR 0007](0007-voiceover-separate-tts.md), [ADR 0010](0010-stt-elevenlabs-scribe.md)). Below the retry cap a mismatch regenerates the audio. At the cap a human reviews the take ([ADR 0009](0009-human-review-after-verify-cap.md)). `assemble` then re-encodes the shots, replaces their audio with that take and can burn in subtitles from the STT word timings ([ADR 0012](0012-assembly-ffmpeg-cli.md)). Two things were left open:

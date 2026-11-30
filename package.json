@@ -2,22 +2,42 @@
   "name": "holywater-video-generator",
   "version": "0.1.0",
   "private": true,
+  "description": "Idea to an 8-30 s vertical video with the line spoken word for word (test task PoC)",
   "type": "module",
   "packageManager": "pnpm@10.34.9",
   "engines": {
     "node": ">=22.18"
+  },
+  "scripts": {
+    "generate": "node --disable-warning=ExperimentalWarning src/cli/generate.ts",
+    "resume": "node --disable-warning=ExperimentalWarning src/cli/resume.ts",
+    "review": "node --disable-warning=ExperimentalWarning src/cli/review.ts",
+    "smoke": "node --disable-warning=ExperimentalWarning src/cli/smoke.ts",
+    "eval": "node --disable-warning=ExperimentalWarning src/cli/eval.ts",
+    "eval:compare": "node --disable-warning=ExperimentalWarning src/cli/eval-compare.ts",
+    "acceptance:stt": "node --disable-warning=ExperimentalWarning src/cli/stt-acceptance.ts",
+    "report": "node --disable-warning=ExperimentalWarning src/cli/report.ts",
+    "studio": "node --disable-warning=ExperimentalWarning src/cli/studio.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "test": "vitest run",
+    "check": "tsc --noEmit -p . && biome check . && vitest run && node --disable-warning=ExperimentalWarning src/cli/smoke.ts"
   },
   "dependencies": {
     "@fal-ai/client": "^1.11.0",
     "@libsql/client": "^0.18.0",
     "@mastra/core": "1.86.0",
     "@mastra/libsql": "^1.32.0",
+    "@mastra/observability": "1.24.3",
     "@seydx/node-av-ffmpeg": "7.1.0",
     "node-av": "7.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@biomejs/biome": "2.6.9",
     "@types/node": "^22.20.7",
+    "mastra": "1.40.2",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }
