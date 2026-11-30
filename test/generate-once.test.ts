@@ -162,6 +162,18 @@ describe('generateOnce', () => {
     expect(await jobs.listByRun('run-1')).toHaveLength(2);
   });
 
+  it('waits 2 s after a failed poll, however short the interval: an outage is not given up sooner', async () => {
+    const { provider } = fakeProvider();
+    let polls = 0;
+    provider.status = async () => {
+      if (++polls === 1) throw new TransientError('HTTP 522');
+      return 'done';
+    };
+    const started = Date.now();
+    await generateOnceQueued(deps(), id(), provider, { text: 'hi' }, opts);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(1_950);
+  });
+
   it('retries transient submit errors with backoff', async () => {
     const { provider, calls } = fakeProvider({ submitErrors: 2 });
     await generateOnceQueued(deps(), id(), provider, { text: 'hi' }, opts);

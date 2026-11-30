@@ -54,6 +54,9 @@ export type GenerateOptions = {
   backoffBaseMs?: number;
 };
 
+/** The wait after a failed poll. A shorter poll interval must not make a run give up on an outage sooner. */
+const FAILED_POLL_WAIT_MS = 2_000;
+
 export type Generated<R> = { result: R; job: JobRow; reused: boolean };
 
 export function jobKeys(id: JobIdentity, request: unknown): { idempotencyKey: string; contentKey: string } {
@@ -218,6 +221,7 @@ async function submitAndWait<Req, Res>(
   let transientInARow = 0;
   for (;;) {
     let state: 'pending' | 'done';
+    let wait = opts.pollIntervalMs;
     try {
       state = await provider.status(requestId);
       transientInARow = 0;
@@ -232,6 +236,7 @@ async function submitAndWait<Req, Res>(
       }
       if (!(error instanceof TransientError) || transientInARow >= 10) throw error;
       transientInARow++;
+      wait = Math.max(wait, FAILED_POLL_WAIT_MS);
       state = 'pending';
     }
     if (state === 'done') break;
@@ -241,7 +246,7 @@ async function submitAndWait<Req, Res>(
           'the job may still finish, and `pnpm resume` polls it again',
       );
     }
-    await sleep(opts.pollIntervalMs);
+    await sleep(wait);
   }
 
   let result: Res;

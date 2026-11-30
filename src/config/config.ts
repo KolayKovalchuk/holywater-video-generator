@@ -71,7 +71,7 @@ export const EnvSchema = z.object({
   TTS_TIMEOUT_MS: int(300_000),
   STT_TIMEOUT_MS: int(300_000),
   VIDEO_TIMEOUT_MS: int(900_000),
-  POLL_INTERVAL_MS: int(2_000),
+  POLL_INTERVAL_MS: int(500), // TTS and STT; video waits at least 2 s
 
   // Storage.
   RUNS_DIR: z.string().default('runs'),
