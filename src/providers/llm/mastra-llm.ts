@@ -1,13 +1,7 @@
 import { Agent } from '@mastra/core/agent';
 import { ConfigError, TransientError } from '../../core/errors.ts';
 import type { LlmProvider, LlmRequest, LlmResult } from '../types.ts';
-import {
-  estimateLlmCost,
-  type LlmPrices,
-  type LlmSettings,
-  providerOf,
-  providerOptionsFor,
-} from './options.ts';
+import { type LlmSettings, providerOf, providerOptionsFor } from './options.ts';
 
 /**
  * A refused key or an unreachable API is not an answer from the model, so it must not use up a
@@ -30,12 +24,7 @@ export function classifyLlmError(error: unknown, model: string): unknown {
  * provider's native structured output, or puts it in the prompt for a model that has none. It also
  * drops a temperature the model does not take.
  */
-export function createMastraLlm(
-  model: string,
-  settings: LlmSettings,
-  apiKey: string,
-  prices: LlmPrices = {},
-): LlmProvider {
+export function createMastraLlm(model: string, settings: LlmSettings, apiKey: string): LlmProvider {
   const agent = new Agent({
     id: 'script-writer',
     name: 'Script writer',
@@ -62,14 +51,9 @@ export function createMastraLlm(
       if (object === undefined || object === null) {
         throw new Error(`LLM returned no object (finish reason: ${res.finishReason ?? 'unknown'})`);
       }
-      const inputTokens = Number(res.usage?.inputTokens ?? 0);
-      const outputTokens = Number(res.usage?.outputTokens ?? 0);
       return {
         object: req.schema.parse(object),
         model,
-        inputTokens,
-        outputTokens,
-        costUsd: estimateLlmCost(model, inputTokens, outputTokens, prices),
         latencyMs: Date.now() - started,
       };
     },

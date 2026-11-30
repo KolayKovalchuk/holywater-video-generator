@@ -103,7 +103,6 @@ async function reuseFromEarlierRun<R>(
   const job = await deps.jobs.insert({ ...id, ...keys, input: request }, 'done', {
     request_id: earlier.request_id,
     output_json: earlier.output_json,
-    cost_usd: 0,
     latency_ms: 0,
     reused_from: earlier.id,
   });
@@ -241,26 +240,22 @@ export async function generateOnceQueued<Req, Res>(
     throw failed;
   }
 
-  const cost = provider.estimateCost(req, result);
   await deps.jobs.update(row.id, {
     status: 'done',
     output_json: JSON.stringify(result),
-    cost_usd: cost,
     latency_ms: Date.now() - started,
   });
-  deps.logger.info(`${what}: done`, { cost_usd: cost, latency_ms: Date.now() - started });
+  deps.logger.info(`${what}: done`, { latency_ms: Date.now() - started });
   const finished = (await deps.jobs.findByKey(keys.idempotencyKey)) ?? row;
   return { result, job: finished, reused: false };
 }
-
-export type SyncCallResult<R> = { result: R; costUsd: number | null };
 
 /** Synchronous paid calls (the LLM): no request_id, but still one generation_jobs row per attempt. */
 export async function generateOnceSync<R>(
   deps: GenerateDeps,
   id: JobIdentity,
   request: unknown,
-  call: (signal: AbortSignal) => Promise<SyncCallResult<R>>,
+  call: (signal: AbortSignal) => Promise<R>,
   opts: Pick<GenerateOptions, 'timeoutMs' | 'reuse'>,
 ): Promise<Generated<R>> {
   const keys = jobKeys(id, request);
@@ -280,15 +275,14 @@ export async function generateOnceSync<R>(
 
   const started = Date.now();
   try {
-    const { result, costUsd } = await call(AbortSignal.timeout(opts.timeoutMs));
+    const result = await call(AbortSignal.timeout(opts.timeoutMs));
     await deps.jobs.update(row.id, {
       status: 'done',
       error: null,
       output_json: JSON.stringify(result),
-      cost_usd: costUsd,
       latency_ms: Date.now() - started,
     });
-    deps.logger.info(`${what}: done`, { cost_usd: costUsd, latency_ms: Date.now() - started });
+    deps.logger.info(`${what}: done`, { latency_ms: Date.now() - started });
     const finished = (await deps.jobs.findByKey(keys.idempotencyKey)) ?? row;
     return { result, job: finished, reused: false };
   } catch (error) {

@@ -1,6 +1,6 @@
 ---
 name: inspect-run
-description: Inspect a pipeline run by run ID - its status, stage outputs, generation_jobs (cost, latency, request IDs), verify decisions and media files - and decide whether to resume, review or re-run it. Use when a run failed, hangs, suspended, or the user asks what a run did or cost.
+description: Inspect a pipeline run by run ID - its status, stage outputs, generation_jobs (status, latency, request IDs), verify decisions and media files - and decide whether to resume, review or re-run it. Use when a run failed, hangs, suspended, or the user asks what a run did.
 ---
 
 # Inspect a run
@@ -14,16 +14,16 @@ node --disable-warning=ExperimentalWarning -e '
 import("@libsql/client").then(async ({ createClient }) => {
   const db = createClient({ url: "file:runs/mastra.db" });
   const id = process.argv[1];
-  const jobs = await db.execute({ sql: "SELECT stage, shot_index, attempt, model, status, request_id, cost_usd, latency_ms, error FROM generation_jobs WHERE run_id = ? ORDER BY created_at", args: [id] });
+  const jobs = await db.execute({ sql: "SELECT stage, shot_index, attempt, model, status, request_id, latency_ms, error FROM generation_jobs WHERE run_id = ? ORDER BY created_at", args: [id] });
   console.table(jobs.rows);
   const d = await db.execute({ sql: "SELECT take_attempt, decided_by, decision, note, diff_json FROM verify_decisions WHERE run_id = ? ORDER BY id", args: [id] });
   console.table(d.rows);
 })' <runId>
 ```
 
-Spend so far, paid jobs only:
+Paid calls so far, per model (what they cost is only in the provider dashboards):
 ```sh
-node -e 'import("@libsql/client").then(async ({createClient}) => { const r = await createClient({url:"file:runs/mastra.db"}).execute("SELECT model, COUNT(*) n, ROUND(SUM(cost_usd),4) usd FROM generation_jobs WHERE model NOT LIKE '"'"'mock:%'"'"' AND reused_from IS NULL GROUP BY model"); console.table(r.rows) })'
+node -e 'import("@libsql/client").then(async ({createClient}) => { const r = await createClient({url:"file:runs/mastra.db"}).execute("SELECT model, COUNT(*) n FROM generation_jobs WHERE model NOT LIKE '"'"'mock:%'"'"' AND reused_from IS NULL GROUP BY model"); console.table(r.rows) })'
 ```
 
 Workflow status and step outputs: use `peekRun` / `getWorkflowRunById` from `src/workflow/runs.ts` (see `mastra-workflow-patterns` for the state shape).

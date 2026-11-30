@@ -1,18 +1,10 @@
-import { mkdtemp, rm } from 'node:fs/promises';
-import os from 'node:os';
-import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { checkKeysAndModels, configForRun } from '../src/cli/common.ts';
 import { loadConfig, runSettingsFrom } from '../src/config/config.ts';
 import { ConfigError } from '../src/core/errors.ts';
-import { silentLogger } from '../src/core/logger.ts';
-import { runMetrics } from '../src/eval/metrics.ts';
-import { renderComparison, renderReport, summarise } from '../src/eval/report.ts';
 import { createRealProviders } from '../src/providers/index.ts';
 import { createMastraLlm } from '../src/providers/llm/mastra-llm.ts';
-import { createMockLlm, mockScriptResponder } from '../src/providers/llm/mock-llm.ts';
-import { estimateLlmCost, llmModelProblem, llmWarnings } from '../src/providers/llm/options.ts';
-import { createRuntime } from '../src/workflow/runtime.ts';
+import { llmModelProblem, llmWarnings } from '../src/providers/llm/options.ts';
 import { ScriptSchema } from '../src/workflow/schemas.ts';
 
 /** Any model of Mastra's router can be the script LLM through config alone (ADR 0015). No network. */
@@ -41,7 +33,7 @@ describe('key and model check', () => {
   );
 
   it('real providers are never built without the key', () => {
-    expect(() => createRealProviders({ FAL_KEY: 'x', LLM_PRICES: {} })).toThrow(/LLM_API_KEY/);
+    expect(() => createRealProviders({ FAL_KEY: 'x' })).toThrow(/LLM_API_KEY/);
   });
 });
 
@@ -134,67 +126,14 @@ describe('what is sent to a model', () => {
   });
 });
 
-describe('cost', () => {
-  it('a config price wins, an unknown price is null and never 0', () => {
-    const { LLM_PRICES } = loadConfig({ LLM_PRICES: '{"openai/gpt-5":{"input":2,"output":10}}' });
-    expect(estimateLlmCost('openai/gpt-5', 1000, 1000, LLM_PRICES)).toBe(0.012);
-    expect(estimateLlmCost('openai/gpt-4o', 1000, 1000, LLM_PRICES)).toBeNull();
-    expect(estimateLlmCost('anthropic/claude-haiku-5-5', 1000, 1000, LLM_PRICES)).toBe(0.0006);
-  });
-  it.each(['{', '[]', '{"a/b":{"input":1}}', '{"a/b":{"input":-1,"output":1}}'])('refuses %s', (raw) => {
-    expect(() => loadConfig({ LLM_PRICES: raw })).toThrow(/LLM_PRICES/);
-  });
-
-  it('totals say when a finished call had no known price', async () => {
-    const dir = await mkdtemp(path.join(os.tmpdir(), 'llm-switch-'));
-    const config = loadConfig({ RUNS_DIR: dir });
-    const mock = createMockLlm(mockScriptResponder);
-    const rt = await createRuntime({
-      config,
-      mode: 'mock',
-      logger: silentLogger,
-      mockLlm: {
-        model: 'openai/unpriced',
-        generateObject: async (req) => ({ ...(await mock.generateObject(req)), costUsd: null }),
-      },
-    });
-    try {
-      const options = { review: false, subtitles: true, reuseGenerations: false };
-      const run = await rt.scriptWorkflow.createRun();
-      await run.start({
-        inputData: {
-          idea: 'A tired detective stares at the rain and says "We were never partners."',
-          settings: runSettingsFrom(config, options, 'mock'),
-        },
-      });
-      const m = await runMetrics(rt, { id: 'x', runId: run.runId }, 'script');
-      expect(m.status).toBe('script-done');
-      expect(m.unpricedCalls).toBe(1);
-      const meta = { label: 'x', kind: 'script', mode: 'real', date: 'd', models: {} } as const;
-      const report = renderReport({ ...meta, falseFailure: { reviews: 0, approved: 0 } }, [], [m]);
-      expect(report).toContain('| Calls with no known price (not in the costs) | 1 |');
-      const s = summarise([m]);
-      expect(renderComparison({ label: 'a', s }, { label: 'b', s })).toContain('Calls with no known price');
-    } finally {
-      await rt.close();
-      await rm(dir, { recursive: true, force: true });
-    }
-  });
-});
-
 describe('start warnings', () => {
   it('the default model has none', () => {
-    expect(llmWarnings('anthropic/claude-haiku-5-5', 'low', {})).toEqual([]);
+    expect(llmWarnings('anthropic/claude-haiku-5-5', 'low')).toEqual([]);
   });
   it('says what will not work as configured', () => {
-    const w = llmWarnings('openai/not-a-real-model', 'low', {}).join('\n');
+    const w = llmWarnings('openai/not-a-real-model', 'low').join('\n');
     expect(w).toContain('not in the installed model list');
     expect(w).toContain('LLM_EFFORT');
-    expect(w).toContain('LLM_PRICES');
-    expect(llmWarnings('deepseek/deepseek-chat', 'low', {}).join()).toContain('JSON');
-  });
-  it('a config price removes the price warning', () => {
-    const prices = { 'openai/gpt-5': { input: 1, output: 1 } };
-    expect(llmWarnings('openai/gpt-5', 'low', prices).join()).not.toContain('LLM_PRICES');
+    expect(llmWarnings('deepseek/deepseek-chat', 'low').join()).toContain('JSON');
   });
 });

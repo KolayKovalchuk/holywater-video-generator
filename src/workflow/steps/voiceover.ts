@@ -134,7 +134,7 @@ export function createVerifyStep(deps: PipelineDeps) {
             model: stt.model,
           },
           stt,
-          { audioUrl: cur.audioUrl, language: settings.stt.language, audioDurationS: cur.durationS },
+          { audioUrl: cur.audioUrl, language: settings.stt.language },
           {
             timeoutMs: settings.stt.timeoutMs,
             pollIntervalMs: settings.pollIntervalMs,

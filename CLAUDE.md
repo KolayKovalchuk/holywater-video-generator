@@ -14,6 +14,13 @@ A proof-of-concept video generator. It takes a 1–3 sentence idea and makes one
 
 Before writing code for a stage, read its section in `architecture.md` and the ADRs it links. If code and docs disagree, stop and ask. Don't silently follow either one.
 
+## Scope
+
+- Build only what the task or an ADR's Decision asks for. Context, prices, rankings and alternatives are reasons, not requirements.
+- Every new config key, DB column, provider method or report field must name the stage or requirement that uses it. If there is none, don't add it: ask.
+- Don't present a guess as a measurement. If the app can't get the real value, leave it out.
+- Ask before creating an ADR or superseding one. Supersede only when the choice itself changed. Removing a feature is not by itself a reason for an ADR.
+
 ## Rules for editing docs
 
 - One home per fact. Link the doc that holds a fact instead of restating it. Check before adding a fact that no other doc already holds it. This file follows the same rule: it lists the rules code must keep, and the reasons stay in the ADRs.
@@ -24,7 +31,7 @@ Before writing code for a stage, read its section in `architecture.md` and the A
 - AI log: numbered entries, newest last, in the form **what happened → how it was found → what I did**.
 - No references to anything outside the repo: no plan phases, task-spec IDs or "doc not in the repo". Say what is checked or done, not which plan step does it.
 - Risks are framed for a solo test task. A production-only concern gets at most one short clause or the `Full Version:` line, never a risk with mitigations.
-- Plain, short sentences. Prices are marked as list-price estimates. The real cost is what `generation_jobs` records.
+- Plain, short sentences. Prices appear only in ADRs, marked as list prices with the month.
 
 ## Pipeline
 
@@ -69,7 +76,7 @@ Providers and paid calls:
 - Paid calls go through one `generateOnce` wrapper (timeouts, backoff, job-id persistence, idempotency key).
 
 State:
-- `generation_jobs`, in the same libSQL file as the Mastra snapshots, is the only store for job state, cost and latency: one row per attempt, LLM calls included. Don't add a second copy, such as a `manifest.json` or a run summary file.
+- `generation_jobs`, in the same libSQL file as the Mastra snapshots, is the only store for job state and latency: one row per attempt, LLM calls included. It holds no prices or cost estimates. Don't add a second copy, such as a `manifest.json` or a run summary file.
 - Resume reads only `generation_jobs` and the Mastra snapshots.
 - Media files live in `runs/<runId>/`.
 

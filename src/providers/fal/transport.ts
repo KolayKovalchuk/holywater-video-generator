@@ -29,7 +29,7 @@ export type MockResponder = (input: Record<string, unknown>, ctx: MockContext) =
 
 /**
  * One model on fal: its endpoint, its input mapper (our request → fal input), its output mapper
- * (fal output → our result), its list price and its mock. Adding a model means adding one spec.
+ * (fal output → our result) and its mock. Adding a model means adding one spec.
  */
 export type FalModelSpec<Req, Res> = {
   key: string;
@@ -40,7 +40,6 @@ export type FalModelSpec<Req, Res> = {
   /** The fal output schema, written from the model's OpenAPI schema. */
   outputSchema: z.ZodType;
   fromOutput(raw: unknown, req: Req): Res;
-  estimateCost(req: Req, res: Res): number | null;
   mock: MockResponder;
 };
 
@@ -51,7 +50,7 @@ export function falProvider<Req, Res>(
   const mapInput = (req: Req) => spec.inputSchema.parse(spec.toInput(req));
   const fake = transport.kind === 'fake';
   return {
-    // Mock jobs are recorded as `mock:<model>` at $0, so they never mix with paid jobs in totals or keys.
+    // Mock jobs are recorded as `mock:<model>`, so they never mix with paid jobs in metrics or keys.
     model: fake ? `mock:${spec.key}` : spec.key,
     endpointId: spec.endpointId,
     mapInput,
@@ -59,6 +58,5 @@ export function falProvider<Req, Res>(
     status: (requestId) => transport.status(spec.endpointId, requestId),
     result: async (requestId, req) =>
       spec.fromOutput(await transport.result(spec.endpointId, requestId), req),
-    estimateCost: (req, res) => (fake ? 0 : spec.estimateCost(req, res)),
   };
 }

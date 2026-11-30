@@ -36,5 +36,5 @@ await runCli(async () => {
     retry: values.retry,
     onWait: (msg) => process.stderr.write(`${msg}\n`),
   });
-  return printOutcome(rt, outcome);
+  return printOutcome(outcome);
 });

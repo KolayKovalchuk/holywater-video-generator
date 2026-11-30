@@ -73,13 +73,13 @@ Output `ScriptLoopSchema`: the context, the parsed line and an empty script loop
 ### `script` — LLM provider
 Default model, upgrade and why a quoted line never reaches the LLM: [ADR 0011](adr/0011-llm-claude-haiku-5-5.md). How any other model is used: [ADR 0015](adr/0015-any-router-model-as-script-llm.md). Why the LLM sees an idea with no quotes: [ADR 0014](adr/0014-llm-sees-an-idea-without-quotes.md). The stage calls the LLM only through `LlmProvider`, never Mastra's agent or a vendor SDK directly.
 
-`LlmProvider` has one operation: generate an object from a zod schema, a system prompt and a user prompt. A result carries the parsed object, the model string, input and output tokens, a cost estimate and the latency. The model string comes from config (`LLM_MODEL`). Options, warnings and prices are in [`src/providers/llm/options.ts`](../src/providers/llm/options.ts), so the stage never sees provider options. The key is `LLM_API_KEY`, checked before any paid call. `resume` and `review` refuse to run if the provider in `LLM_MODEL` is not the one the run started with, because the key would go to the wrong vendor. At start, commands also warn when effort is not sent, when the schema goes in the prompt, or when the price is unknown.
+`LlmProvider` has one operation: generate an object from a zod schema, a system prompt and a user prompt. A result carries the parsed object, the model string and the latency. The model string comes from config (`LLM_MODEL`). Options and warnings are in [`src/providers/llm/options.ts`](../src/providers/llm/options.ts), so the stage never sees provider options. The key is `LLM_API_KEY`, checked before any paid call. `resume` and `review` refuse to run if the provider in `LLM_MODEL` is not the one the run started with, because the key would go to the wrong vendor. At start, commands also warn when effort is not sent or when the schema goes in the prompt.
 
 What the LLM sees depends on the idea. With quotes it is the masked idea, with `[LINE]` in place of the line, and the stage fails if that still holds a quoted part. With no quotes it is the idea itself, and the system prompt says so. After the call, in both cases, the stage fails the attempt if the output contains `[LINE]`, the line's words as one run (after normalisation), or any quoted part of two or more words. `plan_shots` checks the same on the part of each video prompt that the LLM wrote. A schema failure is retried with the validation error as feedback, up to `SCRIPT_MAX_ATTEMPTS` (3) attempts in all, then `script_result` fails the run.
 
 Output `ScriptSchema`: one shared character-and-setting description and exactly 2 shot prompts. The LLM always writes 2 shots because the shot count depends on the voiceover's length, which is known only after TTS. Shot 1 must work alone; a 1-shot video uses shot 1 only.
 
-The call is synchronous and has no `request_id`. Each attempt is still one row in `generation_jobs`, for cost and latency. On resume, a finished `script` step is not re-run, because its output is in the Mastra snapshot; an interrupted one is re-run, which costs cents.
+The call is synchronous and has no `request_id`. Each attempt is still one row in `generation_jobs`, for status and latency. On resume, a finished `script` step is not re-run, because its output is in the Mastra snapshot; an interrupted one is re-run, which costs cents.
 
 ### `tts` — Voiceover provider
 Why the line is a separate voiceover, and how its length sets the video length: [ADR 0007](adr/0007-voiceover-separate-tts.md). Model, fallback and voice settings: [ADR 0008](adr/0008-tts-minimax-speech-02-hd.md). The stage calls fal only through `TtsProvider`, never the fal client directly.
@@ -120,7 +120,7 @@ Resume rule:
 
 Audio: requests set audio off where the model allows it. Why the video's audio is never used, and where it is dropped: [ADR 0007](adr/0007-voiceover-separate-tts.md).
 
-Cost and latency are recorded in `generation_jobs`, one row per attempt, so totals per shot and per run are queries.
+Latency is recorded in `generation_jobs`, one row per attempt, so totals per shot and per run are queries.
 
 ### `qc_video` — probe
 Probes the downloaded clip through the `media` module and checks: a video stream, length at least the planned length minus `DURATION_TOLERANCE_S` (0.3 s), and 9:16 within `ASPECT_TOLERANCE` (0.02). A failure regenerates that shot only, up to `VIDEO_MAX_ATTEMPTS` (3) attempts per shot, then `shot_result` fails the run with every attempt's problem. There is no VLM check ([cut corners](cut-corners.md)).
@@ -137,9 +137,9 @@ Output `RunOutputSchema`. Runs the checks of [ADR 0013](adr/0013-final-probe-che
 
 ## Providers and models
 
-Each model is one spec in `src/providers/<tts|stt|video>/`: its fal endpoint, input mapper, output mapper, list price and mock, with the model's fal OpenAPI schema saved next to it in `openapi/`. A test checks every mapper's output against that schema. Config picks a spec by key (`TTS_MODEL`, `STT_MODEL`, `VIDEO_MODEL`); `LLM_MODEL` is a Mastra model router string. Prices that fal does not list give a `null` cost, and so does an LLM with no known price. The printed totals and the eval reports count such calls.
+Each model is one spec in `src/providers/<tts|stt|video>/`: its fal endpoint, input mapper, output mapper and mock, with the model's fal OpenAPI schema saved next to it in `openapi/`. A test checks every mapper's output against that schema. Config picks a spec by key (`TTS_MODEL`, `STT_MODEL`, `VIDEO_MODEL`); `LLM_MODEL` is a Mastra model router string.
 
-`--mock` swaps the fal transport for an offline fake that runs each model's mock: the real mappers still run. Mock jobs are recorded as `mock:<model>` at $0, so they never mix with paid jobs. A mock TTS take is a tone with a sidecar file holding the words it "speaks"; the mock STT "hears" it by reading that sidecar from the audio URL, so the STT request still carries only the URL.
+`--mock` swaps the fal transport for an offline fake that runs each model's mock: the real mappers still run. Mock jobs are recorded as `mock:<model>`, so they never mix with paid jobs. A mock TTS take is a tone with a sidecar file holding the words it "speaks"; the mock STT "hears" it by reading that sidecar from the audio URL, so the STT request still carries only the URL.
 
 ## Run folder
 `runs/<runId>/` holds the run's media files:
@@ -173,7 +173,6 @@ Downloads go to a `.part` file first and are skipped when the file is already th
   | `status` | `submitting` → `submitted` → `done`, or `failed` / `expired`; `not_submitted` and `unconfirmed` when the submit itself failed |
   | `input_json`, `output_json` | the mapped request and the mapped result |
   | `error` | why an attempt failed |
-  | `cost_usd` | list-price estimate; 0 for reused and mock jobs; null when the price is unknown |
   | `latency_ms` | submit (or call) to result |
   | `reused_from` | the row a reused result came from |
   | `created_at`, `updated_at` | ISO timestamps |
@@ -182,7 +181,7 @@ Downloads go to a `.part` file first and are skipped when the file is already th
 
   `submitting` means the row was written but the provider has not confirmed the submit. A crash in that window is resubmitted on resume and may be paid twice ([cut corners](cut-corners.md)).
 - `verify_decisions` table: same file. One row per verdict on a take: `run_id`, `take_attempt`, `decided_by` (`stt` or `human`), `decision` (`pass`, `mismatch`, `approve`, `regenerate` or `fail`), `diff_json`, `note`, `created_at`. The eval report reads the STT false-failure rate from it ([ADR 0009](adr/0009-human-review-after-verify-cap.md)).
-- Idempotency keys include the run ID, so every run and every eval pays for its own generations. `pnpm generate --reuse-generations` (dev only) first looks for a finished job with the same content key from any earlier run and records it as a new row with `reused_from` set and cost 0.
+- Idempotency keys include the run ID, so every run and every eval pays for its own generations. `pnpm generate --reuse-generations` (dev only) first looks for a finished job with the same content key from any earlier run and records it as a new row with `reused_from` set.
 - Run summary: none is written to disk. A `pnpm report <runId>` command that prints one from the database can be added later if needed. The eval report lists only run IDs and recomputes its numbers from these tables.
 
 ## Error policy
@@ -223,7 +222,7 @@ Commands and flags: [README](../README.md). Exit codes:
 | 3 | suspended for review (`pnpm review <runId>`) |
 
 ## Observability
-- `generation_jobs`: status, cost and latency of every paid attempt; `verify_decisions`: every verdict.
+- `generation_jobs`: status and latency of every paid attempt; `verify_decisions`: every verdict. Cost is not recorded.
 - Logs: one line per event on stderr (`LOG_LEVEL`, default `info`), e.g. `video shot 1 try 1: submitted request_id=…`. Mastra's own logger is silent unless `MASTRA_LOG_LEVEL` is set.
-- The CLI prints the run's cost estimate at the end; `pnpm eval` writes the report described in [`evals/`](../evals/).
+- `pnpm eval` writes the report described in [`evals/`](../evals/).
 - No tracing tool and no dashboards ([cut corners](cut-corners.md)).

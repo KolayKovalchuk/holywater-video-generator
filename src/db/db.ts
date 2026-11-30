@@ -5,7 +5,7 @@ import { type Client, createClient } from '@libsql/client';
 /**
  * Our own tables live in the same libSQL file as the Mastra snapshots (ADR 0004):
  * - `generation_jobs`: one row per paid attempt, LLM calls included. The only store for
- *   job state, cost and latency.
+ *   job state and latency.
  * - `verify_decisions`: every verdict on a voiceover take, by STT or by a human (ADR 0009).
  */
 
@@ -25,7 +25,6 @@ const MIGRATIONS = [
     input_json       TEXT,
     output_json      TEXT,
     error            TEXT,
-    cost_usd         REAL,
     latency_ms       INTEGER,
     reused_from      TEXT,
     created_at       TEXT NOT NULL,

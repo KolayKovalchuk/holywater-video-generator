@@ -9,7 +9,7 @@ The pieces every stage builds on: validated config, the `generation_jobs` and `v
 - Mastra API: only `node_modules/@mastra/core/dist/docs/`.
 
 ## Constraints
-- `generation_jobs` is the only store for job state, cost and latency. No manifest or summary file.
+- `generation_jobs` is the only store for job state and latency. No manifest or summary file.
 - A queued job's `request_id` is stored before polling; a job with a `request_id` is polled, never resubmitted.
 - Model IDs and settings are config. Run settings are frozen into the workflow input.
 - FFmpeg runs as a child process, only through `src/media/`.

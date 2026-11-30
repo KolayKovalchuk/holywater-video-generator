@@ -9,7 +9,7 @@ How to use
   and corrects factual errors in section 9.
 - It is not a home for design facts. Link architecture.md, ADRs, cut-corners.md and the AI log; don't restate them.
 - Check every claim on the commit named below before writing it. If it was not checked, say so.
-- No time budget or hours. Prices are list-price estimates unless they come from generation_jobs.
+- No time budget or hours. Spend comes from the provider dashboards; say so when it was not checked.
 - Keep every section. If one is empty, write "None" and why.
 
 Evidence levels (use these words everywhere)
@@ -25,7 +25,7 @@ Evidence levels (use these words everywhere)
 | Branch and commit | `<branch>` at `<sha>`, compared with `<base branch>` at `<sha>` |
 | Goal | <one sentence> |
 | Result | Done / partly done / not done |
-| Paid spend | $<sum from generation_jobs>, or "none: no paid call was made" |
+| Paid spend | <amount from the provider dashboards>, "not checked", or "none: no paid call was made" |
 | Work split | <what the author decided, what the AI did> |
 
 ## 1. Summary
@@ -98,7 +98,7 @@ Defects from earlier reports: <!-- each one still open, and each one closed sinc
 
 ## 8. Cost and latency
 
-<!-- From generation_jobs: per stage, total, worst case. If nothing was paid: say so and give list-price estimates, marked as estimates. -->
+<!-- Latency from generation_jobs: per stage, total, worst case. Cost from the provider dashboards. If nothing was paid, say so. -->
 
 ## 9. Corrections
 

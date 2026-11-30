@@ -6,15 +6,12 @@ import {
 } from '@mastra/core/llm';
 
 /**
- * What differs between LLMs (ADR 0015): provider options and the list price.
+ * What differs between LLMs (ADR 0015): provider options.
  * Capabilities come from the installed Mastra registry, so any router model works from
  * config. The script stage never sees any of this.
  */
 
 export type LlmSettings = { effort: 'low' | 'medium' | 'high' };
-
-/** USD per 1M tokens, by model string. */
-export type LlmPrices = Record<string, { input: number; output: number }>;
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 type ProviderOptions = Record<string, Record<string, JsonValue>>;
@@ -59,7 +56,7 @@ export function llmModelProblem(model: string): string | null {
 }
 
 /** What will not work as configured. Not errors: the installed registry can be older than a model. */
-export function llmWarnings(model: string, effort: LlmSettings['effort'], prices: LlmPrices): string[] {
+export function llmWarnings(model: string, effort: LlmSettings['effort']): string[] {
   const { provider, modelId } = parseModelString(model);
   const known = provider ? getProviderConfig(provider)?.models.includes(modelId) : false;
   const warnings: string[] = [];
@@ -70,31 +67,5 @@ export function llmWarnings(model: string, effort: LlmSettings['effort'], prices
   if (modelSupportsStructuredOutput(model) !== true) {
     warnings.push(`${model} has no known native JSON output: the schema goes in the prompt`);
   }
-  if (!priceOf(model, prices)) {
-    warnings.push(`no price for ${model}: its cost is not recorded. Set LLM_PRICES in .env`);
-  }
   return warnings;
-}
-
-/** List prices per 1M tokens (input, output), Nov 2026, from ADR 0011. */
-export const LIST_PRICES: LlmPrices = {
-  'anthropic/claude-haiku-5-5': { input: 0.1, output: 0.5 },
-  'anthropic/claude-sonnet-5-5': { input: 2, output: 10 },
-  'google/gemini-3.8-flash': { input: 0.75, output: 3.75 },
-};
-
-function priceOf(model: string, prices: LlmPrices) {
-  return prices[model] ?? LIST_PRICES[model];
-}
-
-/** null, never 0, when the price is unknown. */
-export function estimateLlmCost(
-  model: string,
-  inputTokens: number,
-  outputTokens: number,
-  prices: LlmPrices = {},
-): number | null {
-  const p = priceOf(model, prices);
-  if (!p) return null;
-  return Math.round(((inputTokens * p.input + outputTokens * p.output) / 1_000_000) * 1e8) / 1e8;
 }

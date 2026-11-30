@@ -39,7 +39,6 @@ export const JobRowSchema = z.object({
   input_json: z.string().nullable(),
   output_json: z.string().nullable(),
   error: z.string().nullable(),
-  cost_usd: z.number().nullable(),
   latency_ms: z.number().nullable(),
   reused_from: z.string().nullable(),
   created_at: z.string(),
@@ -106,7 +105,6 @@ export class JobsRepo {
       input_json: JSON.stringify(job.input ?? null),
       output_json: null,
       error: null,
-      cost_usd: null,
       latency_ms: null,
       reused_from: null,
       created_at: now,
@@ -115,9 +113,9 @@ export class JobsRepo {
     };
     await this.db.execute({
       sql: `INSERT INTO generation_jobs (id, run_id, stage, shot_index, attempt, provider_kind, model,
-              idempotency_key, content_key, request_id, status, input_json, output_json, error, cost_usd,
+              idempotency_key, content_key, request_id, status, input_json, output_json, error,
               latency_ms, reused_from, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         row.id,
         row.run_id,
@@ -133,7 +131,6 @@ export class JobsRepo {
         row.input_json,
         row.output_json,
         row.error,
-        row.cost_usd,
         row.latency_ms,
         row.reused_from,
         row.created_at,
@@ -145,9 +142,7 @@ export class JobsRepo {
 
   async update(
     id: string,
-    patch: Partial<
-      Pick<JobRow, 'request_id' | 'status' | 'output_json' | 'error' | 'cost_usd' | 'latency_ms'>
-    >,
+    patch: Partial<Pick<JobRow, 'request_id' | 'status' | 'output_json' | 'error' | 'latency_ms'>>,
   ): Promise<void> {
     const entries = Object.entries(patch).filter(([, v]) => v !== undefined);
     if (entries.length === 0) return;
@@ -173,15 +168,5 @@ export class JobsRepo {
             WHERE run_id = ? AND status = 'unconfirmed'`,
       args: [nowIso(), runId],
     });
-  }
-
-  /** Sum of recorded cost estimates, optionally since an ISO timestamp. */
-  async totalCost(sinceIso?: string): Promise<number> {
-    const res = await this.db.execute({
-      sql: `SELECT COALESCE(SUM(cost_usd), 0) AS total FROM generation_jobs
-            WHERE reused_from IS NULL ${sinceIso ? 'AND created_at >= ?' : ''}`,
-      args: sinceIso ? [sinceIso] : [],
-    });
-    return Number(res.rows[0]?.total ?? 0);
   }
 }

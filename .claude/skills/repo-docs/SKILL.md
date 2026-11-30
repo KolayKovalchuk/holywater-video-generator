@@ -11,7 +11,7 @@ The rules live in `CLAUDE.md` ("Rules for editing docs"). This skill is the chec
 
 - One home per fact. Grep first: `grep -rn "<fact>" docs CLAUDE.md README.md`. Link the home instead of restating it.
 - No references outside the repo: no plan phases, chat names or "doc not in the repo". Task specs in `docs/tasks/` may be linked because they are in the repo.
-- Plain, short sentences. Prices say "list price" and the month; the real cost is what `generation_jobs` records.
+- Plain, short sentences. Prices appear only in ADRs, as "list price" and the month.
 - Risks are framed for a solo test task: a production-only concern gets one clause or the `Full Version:` line.
 
 ## Where a fact goes

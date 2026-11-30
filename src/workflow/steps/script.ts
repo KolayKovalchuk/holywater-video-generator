@@ -101,7 +101,7 @@ export function createScriptStep(deps: PipelineDeps) {
           { system, prompt, effort: settings.effort },
           async (signal) => {
             const r = await llm.generateObject({ schema: ScriptSchema, system, prompt }, signal);
-            return { result: r.object, costUsd: r.costUsd };
+            return r.object;
           },
           { timeoutMs: settings.timeoutMs, reuse: ctx.settings.options.reuseGenerations },
         );

@@ -18,9 +18,6 @@ export function createMockLlm(respond: (req: LlmRequest<unknown>, call: number) 
       return {
         object: req.schema.parse(raw),
         model: 'mock:llm',
-        inputTokens: Math.ceil((req.system.length + req.prompt.length) / 4),
-        outputTokens: Math.ceil(JSON.stringify(raw ?? null).length / 4),
-        costUsd: 0,
         latencyMs: 1,
       };
     },

@@ -6,10 +6,7 @@ import { geminiOmniFlash12Mock } from './gemini-omni-flash-1-2.mock.ts';
 /**
  * Gemini Omni Flash 1.2 text-to-video on fal (ADR 0006). Schema: ./openapi/gemini-omni-flash-1.2.json.
  * The endpoint has no audio switch, so the clip always has its own audio; `assemble` drops it.
- * List prices per second of output (fal, Nov 2026): 360p $0.0273, 720p $0.0819, 1080p $0.1229, 4k $0.2457.
  */
-
-const PRICE_PER_S: Record<string, number> = { '360p': 0.0273, '720p': 0.0819, '1080p': 0.1229, '4k': 0.2457 };
 
 export const GeminiOmniFlashInputSchema = z
   .object({
@@ -41,10 +38,5 @@ export const geminiOmniFlash12: FalModelSpec<VideoRequest, VideoResult> = {
     width: null,
     height: null,
   }),
-  estimateCost: (req) => {
-    const price = PRICE_PER_S[req.resolution];
-    const seconds = Math.min(15, Math.max(3, Math.ceil(req.durationS)));
-    return price === undefined ? null : Math.round(price * seconds * 1e6) / 1e6;
-  },
   mock: geminiOmniFlash12Mock,
 };

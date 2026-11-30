@@ -41,7 +41,6 @@ function fakeProvider(opts: { pendingPolls?: number; failResult?: boolean; submi
       if (opts.failResult) throw new GenerationFailedError('model failed');
       return { url: `https://x/${id}` };
     },
-    estimateCost: () => 0.5,
   };
   return { provider, calls };
 }
@@ -70,7 +69,7 @@ describe('generateOnce', () => {
   });
   const deps = () => ({ jobs, logger: silentLogger });
 
-  it('stores the request_id before polling, then the result, cost and latency', async () => {
+  it('stores the request_id before polling, then the result and latency', async () => {
     const { provider } = fakeProvider({ pendingPolls: 2 });
     const r = await generateOnceQueued(deps(), id(), provider, { text: 'hi' }, opts);
     expect(r.result.url).toBe('https://x/req-1');
@@ -78,7 +77,6 @@ describe('generateOnce', () => {
     expect(row).toMatchObject({
       status: 'done',
       request_id: 'req-1',
-      cost_usd: 0.5,
       attempt: 1,
       stage: 'tts',
     });
@@ -181,7 +179,7 @@ describe('generateOnce', () => {
     expect(calls.submit).toBe(3);
   });
 
-  it('--reuse-generations takes a finished job from an earlier run at $0', async () => {
+  it('--reuse-generations takes a finished job from an earlier run without paying again', async () => {
     const { provider, calls } = fakeProvider();
     await generateOnceQueued(deps(), id(), provider, { text: 'hi' }, opts);
     const r = await generateOnceQueued(
@@ -194,23 +192,16 @@ describe('generateOnce', () => {
     expect(r.reused).toBe(true);
     expect(calls.submit).toBe(1);
     const [row] = await jobs.listByRun('run-2');
-    expect(row).toMatchObject({ status: 'done', cost_usd: 0 });
+    expect(row).toMatchObject({ status: 'done' });
     expect(row!.reused_from).toBeTruthy();
-    expect(await jobs.totalCost()).toBe(0.5);
   });
 
   it('records synchronous LLM calls as one row per attempt', async () => {
     const llmId = id({ stage: 'script', providerKind: 'llm', model: 'anthropic/x' });
-    const r = await generateOnceSync(
-      deps(),
-      llmId,
-      { p: 1 },
-      async () => ({ result: { a: 1 }, costUsd: 0.001 }),
-      {
-        timeoutMs: 1_000,
-        reuse: false,
-      },
-    );
+    const r = await generateOnceSync(deps(), llmId, { p: 1 }, async () => ({ a: 1 }), {
+      timeoutMs: 1_000,
+      reuse: false,
+    });
     expect(r.result).toEqual({ a: 1 });
     await expect(
       generateOnceSync(

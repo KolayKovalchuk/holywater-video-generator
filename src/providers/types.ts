@@ -19,8 +19,6 @@ export type QueuedProvider<Req, Res> = {
   /** Throws GenerationFailedError when the job failed or expired, TransientError on a network blip. */
   status(requestId: string): Promise<JobState>;
   result(requestId: string, req: Req): Promise<Res>;
-  /** List-price estimate in USD, or null when the model's price is not known. */
-  estimateCost(req: Req, res: Res): number | null;
 };
 
 // ---------- TTS ----------
@@ -46,8 +44,6 @@ export type TtsProvider = QueuedProvider<TtsRequest, TtsResult>;
 export type SttRequest = {
   audioUrl: string;
   language: string;
-  /** Used only for the cost estimate; never sent to the provider. */
-  audioDurationS: number;
 };
 export type SttWord = { text: string; start: number; end: number };
 export type SttResult = { transcript: string; words: SttWord[] };
@@ -82,9 +78,6 @@ export type LlmRequest<T> = {
 export type LlmResult<T> = {
   object: T;
   model: string;
-  inputTokens: number;
-  outputTokens: number;
-  costUsd: number | null;
   latencyMs: number;
 };
 

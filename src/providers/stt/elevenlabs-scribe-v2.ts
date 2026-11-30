@@ -7,7 +7,6 @@ import { elevenlabsScribeV2Mock } from './elevenlabs-scribe-v2.mock.ts';
  * ElevenLabs Scribe v2 on fal (ADR 0010). Schema: ./openapi/elevenlabs-scribe-v2.json.
  * The request carries the audio URL and fixed settings only: no prompt, context or `keyterms`.
  * Language is set, audio-event tags and diarization are off.
- * List price: $0.008 per minute of audio (fal, Nov 2026); keyterms would add 30% and are never sent.
  */
 
 export const ScribeInputSchema = z
@@ -51,6 +50,5 @@ export const elevenlabsScribeV2: FalModelSpec<SttRequest, SttResult> = {
   }),
   outputSchema: ScribeOutputSchema,
   fromOutput: (raw) => mapScribeOutput(raw),
-  estimateCost: (req) => Math.round((req.audioDurationS / 60) * 0.008 * 1e6) / 1e6,
   mock: elevenlabsScribeV2Mock,
 };

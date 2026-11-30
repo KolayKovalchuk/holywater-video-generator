@@ -99,8 +99,6 @@ await runCli(async () => {
   await mkdir(path.dirname(out), { recursive: true });
   await writeFile(out, report);
   const s = summarise(metrics);
-  process.stdout.write(
-    `\nEval "${values.label}": ${s.done}/${s.runs} finished, cost $${s.costTotal.toFixed(4)}. Report: ${out}\n`,
-  );
+  process.stdout.write(`\nEval "${values.label}": ${s.done}/${s.runs} finished. Report: ${out}\n`);
   return metrics.every((m) => m.status === 'done' || m.status === 'script-done') ? EXIT.done : EXIT.failed;
 });

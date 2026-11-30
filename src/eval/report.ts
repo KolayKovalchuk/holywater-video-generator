@@ -29,7 +29,6 @@ export function parseRunList(markdown: string): RunList {
 }
 
 const pct = (n: number, d: number) => (d === 0 ? 'n/a' : `${Math.round((100 * n) / d)}% (${n}/${d})`);
-const usd = (x: number) => `$${x.toFixed(4)}`;
 const sec = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 const cell = (s: string) => s.replace(/\|/g, '\\|').replace(/\n+/g, ' ');
@@ -41,9 +40,6 @@ export type Summary = {
   verbatim: [number, number];
   length: [number, number];
   scriptFirstTry: [number, number];
-  costTotal: number;
-  unpricedCalls: number;
-  costPerVideo: number;
   wallPerRun: number;
 };
 
@@ -53,7 +49,6 @@ export function summarise(metrics: RunMetrics[]): Summary {
     return [known.filter((m) => pred(m) === true).length, known.length];
   };
   const done = metrics.filter((m) => m.status === 'done' || m.status === 'script-done');
-  const costTotal = metrics.reduce((s, m) => s + m.costUsd, 0);
   return {
     runs: metrics.length,
     done: done.length,
@@ -61,9 +56,6 @@ export function summarise(metrics: RunMetrics[]): Summary {
     verbatim: count((m) => m.verbatimPass),
     length: count((m) => m.lengthPass),
     scriptFirstTry: count((m) => m.scriptFirstTry),
-    costTotal,
-    unpricedCalls: metrics.reduce((n, m) => n + m.unpricedCalls, 0),
-    costPerVideo: done.length ? done.reduce((s, m) => s + m.costUsd, 0) / done.length : 0,
     wallPerRun: avg(metrics.filter((m) => m.wallMs !== null).map((m) => m.wallMs!)),
   };
 }
@@ -71,8 +63,8 @@ export function summarise(metrics: RunMetrics[]): Summary {
 function stageTable(metrics: RunMetrics[]): string[] {
   const stages = ['script', 'tts', 'verify_audio', 'video'];
   const lines = [
-    '| Stage | Attempts (avg / max per run) | Failed attempts | Latency per attempt (avg) | Cost per run (avg) |',
-    '| --- | --- | --- | --- | --- |',
+    '| Stage | Attempts (avg / max per run) | Failed attempts | Latency per attempt (avg) |',
+    '| --- | --- | --- | --- |',
   ];
   for (const s of stages) {
     const st = metrics.map((m) => m.stages[s]!).filter(Boolean);
@@ -81,7 +73,7 @@ function stageTable(metrics: RunMetrics[]): string[] {
     if (totalAttempts === 0) continue;
     lines.push(
       `| ${s} | ${avg(attempts).toFixed(2)} / ${Math.max(...attempts)} | ${st.reduce((a, x) => a + x.failed, 0)} | ` +
-        `${sec(st.reduce((a, x) => a + x.latencyMs, 0) / totalAttempts)} | ${usd(avg(st.map((x) => x.costUsd)))} |`,
+        `${sec(st.reduce((a, x) => a + x.latencyMs, 0) / totalAttempts)} |`,
     );
   }
   return lines;
@@ -107,7 +99,6 @@ export function renderReport(
       .map(([k, v]) => `${k} \`${v}\``)
       .join(', ')}.`,
   );
-  out.push('Costs are list-price estimates recorded in `generation_jobs`; mock runs cost $0.');
   out.push('');
   out.push('## Summary');
   out.push('');
@@ -119,10 +110,7 @@ export function renderReport(
   if (meta.kind === 'full') {
     out.push(`| Verbatim pass (STT matched a take within the cap) | ${pct(...s.verbatim)} |`);
     out.push(`| Length pass (final file 8–30 s) | ${pct(...s.length)} |`);
-    out.push(`| Cost per finished video (avg) | ${usd(s.costPerVideo)} |`);
   }
-  out.push(`| Cost, whole eval | ${usd(s.costTotal)} |`);
-  if (s.unpricedCalls) out.push(`| Calls with no known price (not in the costs) | ${s.unpricedCalls} |`);
   out.push(`| Wall time per run (avg) | ${sec(s.wallPerRun)} |`);
   const ff = meta.falseFailure;
   out.push(
@@ -136,8 +124,8 @@ export function renderReport(
   out.push('## Per idea');
   out.push('');
   if (meta.kind === 'full') {
-    out.push('| Idea | Case | Result | TTS takes | Video tries | Shots | Length | Cost | Time |');
-    out.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- |');
+    out.push('| Idea | Case | Result | TTS takes | Video tries | Shots | Length | Time |');
+    out.push('| --- | --- | --- | --- | --- | --- | --- | --- |');
     for (const m of metrics) {
       const result =
         m.status === 'done'
@@ -147,19 +135,17 @@ export function renderReport(
             : m.status;
       out.push(
         `| ${m.id} | ${cell(byId.get(m.id)?.case ?? '')} | ${result} | ${m.ttsTakes} | ${m.videoTries} | ` +
-          `${m.shotCount ?? '–'} | ${m.durationS === null ? '–' : `${m.durationS.toFixed(1)} s`} | ${usd(m.costUsd)} | ` +
+          `${m.shotCount ?? '–'} | ${m.durationS === null ? '–' : `${m.durationS.toFixed(1)} s`} | ` +
           `${m.wallMs === null ? '–' : sec(m.wallMs)} |`,
       );
     }
   } else {
-    out.push('| Idea | Case | Result | Script tries | Cost |');
-    out.push('| --- | --- | --- | --- | --- |');
+    out.push('| Idea | Case | Result | Script tries |');
+    out.push('| --- | --- | --- | --- |');
     for (const m of metrics) {
       const result =
         m.status === 'failed' ? `failed: ${cell((m.error ?? '').split('\n')[0] ?? '')}` : 'script written';
-      out.push(
-        `| ${m.id} | ${cell(byId.get(m.id)?.case ?? '')} | ${result} | ${m.scriptAttempts} | ${usd(m.costUsd)} |`,
-      );
+      out.push(`| ${m.id} | ${cell(byId.get(m.id)?.case ?? '')} | ${result} | ${m.scriptAttempts} |`);
     }
   }
   out.push('');
@@ -199,9 +185,6 @@ export function renderComparison(a: { label: string; s: Summary }, b: { label: s
     row('Script valid on the first try', pct(...a.s.scriptFirstTry), pct(...b.s.scriptFirstTry)),
     row('Verbatim pass', pct(...a.s.verbatim), pct(...b.s.verbatim)),
     row('Length pass', pct(...a.s.length), pct(...b.s.length)),
-    row('Cost per finished video (avg)', usd(a.s.costPerVideo), usd(b.s.costPerVideo)),
-    row('Cost, whole eval', usd(a.s.costTotal), usd(b.s.costTotal)),
-    row('Calls with no known price (not in the costs)', String(a.s.unpricedCalls), String(b.s.unpricedCalls)),
     row('Wall time per run (avg)', sec(a.s.wallPerRun), sec(b.s.wallPerRun)),
     '',
     'Which shot prompts read better is a human judgement: compare the "Shot prompts" sections of the two reports.',

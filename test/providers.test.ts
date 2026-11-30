@@ -35,7 +35,7 @@ const ttsReq: TtsRequest = {
   text: LINE,
   voice: { voiceId: 'Wise_Woman', speed: 1, emotion: 'neutral', englishNormalization: true },
 };
-const sttReq: SttRequest = { audioUrl: 'https://example.com/take.mp3', language: 'en', audioDurationS: 4 };
+const sttReq: SttRequest = { audioUrl: 'https://example.com/take.mp3', language: 'en' };
 const videoReqs: VideoRequest[] = [
   { prompt: 'A rainy street at night.', durationS: 8, resolution: '360p', aspectRatio: '9:16' },
   { prompt: 'A rainy street at night.', durationS: 15, resolution: '1080p', aspectRatio: '9:16' },
@@ -130,27 +130,10 @@ describe('output mappers read each mock output', () => {
     }
   });
 
-  it('mock jobs cost $0 and are recorded as mock:<model>', () => {
+  it('mock jobs are recorded as mock:<model>', () => {
     const p = createMockProviders({ dir });
     const tts = p.tts('minimax-speech-02-hd');
     expect(tts.model).toBe('mock:minimax-speech-02-hd');
-    expect(tts.estimateCost(ttsReq, { audioUrl: 'x', durationS: 1 })).toBe(0);
-  });
-});
-
-describe('list-price estimates', () => {
-  it('prices known models and returns null for unknown prices', () => {
-    expect(
-      TTS_MODELS['minimax-speech-02-hd']!.estimateCost(ttsReq, { audioUrl: '', durationS: 2 }),
-    ).toBeCloseTo((LINE.length / 1000) * 0.1);
-    expect(
-      STT_MODELS['elevenlabs-scribe-v2']!.estimateCost(sttReq, { transcript: '', words: [] }),
-    ).toBeCloseTo((4 / 60) * 0.008);
-    const gemini = VIDEO_MODELS['gemini-omni-flash-1.2']!;
-    expect(
-      gemini.estimateCost(videoReqs[0]!, { videoUrl: '', durationS: null, width: null, height: null }),
-    ).toBeCloseTo(8 * 0.0273);
-    expect(STT_MODELS['whisper-large-v3']!.estimateCost(sttReq, { transcript: '', words: [] })).toBeNull();
   });
 });
 

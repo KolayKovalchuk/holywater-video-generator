@@ -23,7 +23,7 @@ The exact line is voiced by TTS and checked word for word by STT. A mismatch mak
 ## Acceptance checks
 ```
 pnpm test src/text test/providers.test.ts test/pipeline.test.ts
-pnpm acceptance:stt          # paid, about $0.05; writes evals/stt-acceptance.md
+pnpm acceptance:stt          # paid; writes evals/stt-acceptance.md
 ```
 Tests: a mismatch makes a new take; a match passes; the diff is recorded; the cap suspends, and fails with `--no-review`; approve resumes as human-verified; regenerate runs another round; the STT request never contains the line; normaliser cases for digits against words, casing, punctuation and names.
 

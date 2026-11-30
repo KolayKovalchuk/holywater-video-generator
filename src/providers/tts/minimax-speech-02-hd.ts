@@ -6,7 +6,6 @@ import { minimaxSpeech02HdMock } from './minimax-speech-02-hd.mock.ts';
 /**
  * MiniMax Speech-02 HD on fal (ADR 0008). Input and output follow the fal OpenAPI schema saved in
  * ./openapi/minimax-speech-02-hd.json.
- * List price: $0.10 per 1,000 characters (fal, Nov 2026).
  */
 
 const EMOTIONS = ['happy', 'sad', 'angry', 'fearful', 'disgusted', 'surprised', 'neutral'] as const;
@@ -62,6 +61,5 @@ export const minimaxSpeech02Hd: FalModelSpec<TtsRequest, TtsResult> = {
     const out = MinimaxOutputSchema.parse(raw);
     return { audioUrl: out.audio.url, durationS: out.duration_ms / 1000 };
   },
-  estimateCost: (req) => Math.round((req.text.length / 1000) * 0.1 * 1e6) / 1e6,
   mock: minimaxSpeech02HdMock,
 };

@@ -9,20 +9,20 @@ description: Run real (paid) pipeline runs, the eval set, the LLM comparison and
 
 1. `pnpm check` is green (offline).
 2. `.env` has `FAL_KEY` and `LLM_API_KEY`. Never print them.
-3. Note the spend so far (see `inspect-run`) and the budget the user set. Stop and report when the next step would cross it.
+3. Ask the user for the spend so far (the fal dashboard and the LLM console; the app records none) and the budget the user set. Stop and report when the next step would cross it.
 4. Run the cheapest version first: 360p, one idea, `--only <id>`.
 
-## Commands and list-price costs
+## Commands and what they spend on
 
-| Command | Spends | About |
-| --- | --- | --- |
-| `pnpm acceptance:stt` | TTS of ~8 short texts, STT ×2 models | $0.05 |
-| `pnpm generate "<idea>"` (360p) | LLM + TTS + STT + 8–30 s of video | $0.25–0.50 |
-| `pnpm generate --resolution 1080p "<idea>"` | same at 1080p | $1–3.70 |
-| `pnpm eval --label <name>` (8 ideas, 360p) | 8 full runs | $3–4 |
-| `pnpm eval --script-only --label <name>` | 8 LLM calls | < $0.05 |
+| Command | Spends |
+| --- | --- |
+| `pnpm acceptance:stt` | TTS of ~8 short texts, STT ×2 models |
+| `pnpm generate "<idea>"` (360p) | LLM + TTS + STT + 8–30 s of video |
+| `pnpm generate --resolution 1080p "<idea>"` | same at 1080p |
+| `pnpm eval --label <name>` (8 ideas, 360p) | 8 full runs |
+| `pnpm eval --script-only --label <name>` | 8 LLM calls |
 
-Real cost per attempt is in `generation_jobs.cost_usd` (list-price estimates). `--mock` costs nothing and measures nothing real: use it to test the harness only.
+`--mock` costs nothing and measures nothing real: use it to test the harness only.
 
 ## Version comparison (e.g. Haiku vs Sonnet in the script stage)
 

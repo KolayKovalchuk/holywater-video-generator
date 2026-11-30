@@ -6,7 +6,7 @@ import { llmModelProblem, llmWarnings, providerOf } from '../providers/llm/optio
 import { STT_MODELS } from '../providers/stt/registry.ts';
 import { TTS_MODELS } from '../providers/tts/registry.ts';
 import { VIDEO_MODELS } from '../providers/video/registry.ts';
-import { type RunOutcome, runCostUsd, unpricedCalls } from '../workflow/runs.ts';
+import type { RunOutcome } from '../workflow/runs.ts';
 import { createRuntime, type Runtime } from '../workflow/runtime.ts';
 
 /**
@@ -49,7 +49,7 @@ export function checkKeysAndModels(config: AppConfig, mode: 'real' | 'mock'): vo
     );
   }
   const logger = createLogger();
-  for (const w of llmWarnings(config.LLM_MODEL, config.LLM_EFFORT, config.LLM_PRICES)) logger.warn(w);
+  for (const w of llmWarnings(config.LLM_MODEL, config.LLM_EFFORT)) logger.warn(w);
 }
 
 /**
@@ -103,10 +103,7 @@ export async function openRuntimeForRun(config: AppConfig, runId: string): Promi
 
 const out = (line = '') => process.stdout.write(`${line}\n`);
 
-export async function printOutcome(rt: Runtime, outcome: RunOutcome): Promise<number> {
-  const cost = await runCostUsd(rt, outcome.runId);
-  const unpriced = unpricedCalls(await rt.jobs.listByRun(outcome.runId));
-  const costText = `$${cost.toFixed(4)} (list-price estimate from generation_jobs${unpriced ? `, without ${unpriced} call(s) with no known price` : ''})`;
+export function printOutcome(outcome: RunOutcome): number {
   out();
   if (outcome.status === 'done') {
     const o = outcome.output;
@@ -114,7 +111,6 @@ export async function printOutcome(rt: Runtime, outcome: RunOutcome): Promise<nu
     out(`  video:     ${o.finalPath}`);
     out(`  length:    ${o.durationS.toFixed(2)} s, ${o.width}x${o.height}, ${o.shotCount} shot(s)`);
     out(`  voiceover: ${o.label}${o.subtitles ? ', subtitles burned in' : ', no subtitles'}`);
-    out(`  cost:      ${costText}`);
     out(`  run:       ${outcome.runId}`);
     return EXIT.done;
   }
@@ -129,14 +125,12 @@ export async function printOutcome(rt: Runtime, outcome: RunOutcome): Promise<nu
     out(`  diff:  ${t.diffText}`);
     out('         ([-word-] missing, {+word+} added, [a->b] swapped)');
     out(`  audio: ${t.audioPath}`);
-    out(`  cost so far: ${costText}`);
     out();
     out(`  Listen to the take, then run:  pnpm review ${outcome.runId}`);
     return EXIT.suspended;
   }
   out('FAILED');
   out(`  ${outcome.error.split('\n').join('\n  ')}`);
-  out(`  cost so far: ${costText}`);
   out(`  run: ${outcome.runId}`);
   if (outcome.next === 'resume') {
     out(`  To re-run it from the failed step (finished paid jobs are reused):  pnpm resume ${outcome.runId}`);

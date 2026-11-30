@@ -4,7 +4,7 @@ A proof-of-concept video generator. It takes a 1–3 sentence idea and makes one
 
 - The text in double quotes is the spoken line. With no quotes, the whole idea is spoken.
 - The line is a TTS voiceover, checked word for word by speech-to-text before any video is generated. The shots are text-to-video, sized to the voiceover. FFmpeg joins them, swaps in the verified voiceover and burns in the line as subtitles.
-- Every paid call is recorded with its cost and latency, and a killed run resumes without paying twice.
+- Every paid call is recorded with its status and latency, and a killed run resumes without paying twice.
 
 How it is built: [docs/architecture.md](docs/architecture.md). Why: [docs/adr/](docs/adr/). Shortcuts: [docs/cut-corners.md](docs/cut-corners.md).
 
@@ -34,7 +34,7 @@ Every other setting has a default; see [.env.example](.env.example).
 pnpm generate 'A tired detective stares at the rain and says "We were never partners, Jack. You just never noticed."'
 ```
 
-The video is written to `runs/<runId>/final.mp4`. Dev runs use 360p video (about $0.25–0.50 per video at list prices); for a final video use `--resolution 1080p` (about $1 for 8 s, up to $3.70 for 30 s).
+The video is written to `runs/<runId>/final.mp4`. Dev runs use 360p video; for a final video use `--resolution 1080p`, which costs several times more. What you spent is in the fal dashboard and your LLM provider's console.
 
 Options:
 
@@ -44,7 +44,7 @@ Options:
 | `--no-subtitles` | no burned-in subtitles |
 | `--resolution 1080p` | video resolution (default `VIDEO_RESOLUTION`, 360p) |
 | `--reuse-generations` | dev only: reuse finished paid jobs with the same inputs from earlier runs |
-| `--mock` | offline: every model is mocked; no keys, no cost |
+| `--mock` | offline: every model is mocked; no keys, nothing is paid |
 
 ## End states
 
@@ -52,7 +52,7 @@ A run ends in one of three states. The exit code says which.
 
 | Exit | State | What next |
 | --- | --- | --- |
-| 0 | done | the path, length, cost and "STT-verified" or "human-verified" are printed |
+| 0 | done | the path, length and "STT-verified" or "human-verified" are printed |
 | 1 | failed | the report says which stage and why, and which command can bring the run back: `pnpm resume <runId>`, the same with `--retry` when it costs money, or none |
 | 2 | bad input or config | a missing key, an unknown model, an FFmpeg problem or a bad idea; nothing was paid |
 | 3 | suspended for review | no take matched the line after the automatic tries: listen to the take, then `pnpm review <runId>` |
@@ -66,7 +66,7 @@ A run ends in one of three states. The exit code says which.
 | `pnpm smoke` | offline check, also run in CI |
 | `pnpm eval` | runs the eval set in [evals/ideas.json](evals/ideas.json) unattended and writes `evals/report-<label>.md` (`--label`, `--only`, `--script-only`, `--mock`) |
 | `pnpm eval:compare <a.md> <b.md>` | compares two eval reports, recomputed from the database |
-| `pnpm acceptance:stt` | the STT acceptance check (ADR 0010): altered takes must fail, correct takes must pass; writes `evals/stt-acceptance.md` (about $0.05) |
+| `pnpm acceptance:stt` | the STT acceptance check (ADR 0010): altered takes must fail, correct takes must pass; writes `evals/stt-acceptance.md` (paid) |
 | `pnpm check` | typecheck, lint, tests and smoke |
 
 ## Where things are
@@ -74,7 +74,7 @@ A run ends in one of three states. The exit code says which.
 | Path | Holds |
 | --- | --- |
 | `runs/<runId>/` | media: voiceover takes, shots, subtitles, `final.mp4` |
-| `runs/mastra.db` | workflow snapshots, `generation_jobs` (every paid attempt: status, cost, latency) and `verify_decisions` |
+| `runs/mastra.db` | workflow snapshots, `generation_jobs` (every paid attempt: status, latency) and `verify_decisions` |
 | `src/workflow/` | the Mastra workflow and its steps |
 | `src/providers/` | one spec per model: mapper, mock, fal OpenAPI schema |
 | `src/media/` | the only code that runs FFmpeg |

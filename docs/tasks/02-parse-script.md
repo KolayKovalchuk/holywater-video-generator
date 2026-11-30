@@ -16,7 +16,7 @@ The idea is checked, the spoken line is found by one regex, and the LLM writes o
 ## Steps
 1. `src/text/line.ts`: quoted text (straight or curly) else the whole input; several quoted parts join in order; masked idea.
 2. `ingest` and `parse_line` steps.
-3. `src/providers/llm/`: Mastra-agent `LlmProvider`, per-provider options mapper, list prices, mock.
+3. `src/providers/llm/`: Mastra-agent `LlmProvider`, per-provider options mapper, mock.
 4. `script` step in a `.dountil()` loop with the validation error as feedback; `script_result` gate.
 
 ## Acceptance checks

@@ -12,7 +12,7 @@ import { EXIT, loadCliConfig, openRuntime, preflight, runCli } from './common.ts
  * one word swapped); each STT model must report a mismatch against the original line. Any pass is
  * a false pass, which blocks that STT model. Correct takes of lines with numbers, names and odd
  * punctuation must pass; a failure there is a false failure to fix in the normaliser.
- * Writes evals/stt-acceptance.md. Paid: about $0.05 at list prices.
+ * Writes evals/stt-acceptance.md. Paid.
  */
 
 type Case = { id: string; kind: 'correct' | 'dropped' | 'swapped'; line: string; spoken: string };
@@ -72,7 +72,7 @@ await runCli(async () => {
   const opts = { timeoutMs: config.TTS_TIMEOUT_MS, pollIntervalMs: config.POLL_INTERVAL_MS, reuse: false };
 
   // One TTS take per spoken text, shared by every STT model.
-  const takes = new Map<string, { url: string; durationS: number }>();
+  const takes = new Map<string, string>();
   for (const [i, c] of CASES.entries()) {
     if (takes.has(c.spoken)) continue;
     const { result } = await generateOnceQueued(
@@ -82,10 +82,7 @@ await runCli(async () => {
       { text: c.spoken, voice },
       opts,
     );
-    takes.set(c.spoken, {
-      url: result.audioUrl,
-      durationS: result.durationS ?? c.spoken.split(' ').length * 0.4,
-    });
+    takes.set(c.spoken, result.audioUrl);
     process.stderr.write(`tts: ${c.id} (${c.kind})\n`);
   }
 
@@ -95,12 +92,12 @@ await runCli(async () => {
   for (const modelKey of values.models.split(',').map((s) => s.trim())) {
     const stt = rt.providers.stt(modelKey);
     for (const [i, c] of CASES.entries()) {
-      const take = takes.get(c.spoken)!;
+      const audioUrl = takes.get(c.spoken)!;
       const { result } = await generateOnceQueued(
         deps,
         { runId, stage: 'verify_audio', shotIndex: i, attempt: 1, providerKind: 'stt', model: stt.model },
         stt,
-        { audioUrl: take.url, language: config.STT_LANGUAGE, audioDurationS: take.durationS },
+        { audioUrl, language: config.STT_LANGUAGE },
         { ...opts, timeoutMs: config.STT_TIMEOUT_MS },
       );
       const diff = verbatimDiff(c.line, result.transcript);
@@ -115,11 +112,10 @@ await runCli(async () => {
       process.stderr.write(`${modelKey} ${c.id} ${c.kind}: ${verdict}\n`);
     }
   }
-  const cost = (await rt.jobs.listByRun(runId)).reduce((s, r) => s + (r.cost_usd ?? 0), 0);
   const md = [
     '# STT acceptance check',
     '',
-    `${new Date().toISOString().slice(0, 16).replace('T', ' ')} · ${mode === 'mock' ? 'MOCK providers' : 'real providers'} · TTS \`${config.TTS_MODEL}\` · run ID \`${runId}\` · cost $${cost.toFixed(4)} (list-price estimate)`,
+    `${new Date().toISOString().slice(0, 16).replace('T', ' ')} · ${mode === 'mock' ? 'MOCK providers' : 'real providers'} · TTS \`${config.TTS_MODEL}\` · run ID \`${runId}\``,
     '',
     'Altered takes (a word dropped or swapped) must be a mismatch against the original line: a match is a false pass and blocks that STT model (ADR 0010). Correct takes must match: a mismatch is a false failure for the normaliser.',
     '',

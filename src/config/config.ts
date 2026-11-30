@@ -18,20 +18,6 @@ const bool = (fallback: boolean) =>
     .default(fallback ? 'true' : 'false')
     .transform((v) => v === 'true' || v === '1');
 
-/** JSON: USD per 1M tokens by model string, for models with no built-in list price. */
-const llmPrices = z
-  .string()
-  .default('{}')
-  .transform((raw, ctx): unknown => {
-    try {
-      return JSON.parse(raw);
-    } catch {
-      ctx.addIssue({ code: 'custom', message: 'not valid JSON' });
-      return z.NEVER;
-    }
-  })
-  .pipe(z.record(z.string(), z.object({ input: z.number().min(0), output: z.number().min(0) })));
-
 export const EnvSchema = z.object({
   /** The key of the LLM_MODEL provider, whichever it is (ADR 0015). */
   LLM_API_KEY: z.string().min(1).optional(),
@@ -40,7 +26,6 @@ export const EnvSchema = z.object({
   // Models (keys of the model registries, see src/providers/*/registry.ts).
   LLM_MODEL: z.string().default('anthropic/claude-haiku-5-5'),
   LLM_EFFORT: z.enum(['low', 'medium', 'high']).default('low'),
-  LLM_PRICES: llmPrices,
   VIDEO_MODEL: z.string().default('gemini-omni-flash-1.2'),
   VIDEO_RESOLUTION: z.string().default('360p'),
   TTS_MODEL: z.string().default('minimax-speech-02-hd'),

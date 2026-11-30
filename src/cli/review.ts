@@ -42,7 +42,7 @@ await runCli(async () => {
   }
   if (current.status !== 'suspended') {
     process.stdout.write(`Run ${runId} is not waiting for review.\n`);
-    return printOutcome(rt, current);
+    return printOutcome(current);
   }
   const t = current.review.take;
   const show = (s = '') => process.stdout.write(`${s}\n`);
@@ -68,5 +68,5 @@ await runCli(async () => {
   }
   const resume: ReviewResume = { decision: decision as ReviewResume['decision'], ...(note ? { note } : {}) };
   const outcome = await reviewRun(rt, runId, resume);
-  return printOutcome(rt, outcome);
+  return printOutcome(outcome);
 });

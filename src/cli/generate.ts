@@ -14,7 +14,7 @@ Options:
   --no-subtitles        Do not burn in subtitles
   --reuse-generations   Dev only: reuse finished paid jobs with the same inputs from earlier runs
   --resolution <r>      Video resolution, e.g. 360p (default from VIDEO_RESOLUTION) or 1080p
-  --mock                Offline run with every model mocked: no keys, no cost
+  --mock                Offline run with every model mocked: no keys, nothing is paid
   -h, --help            Show this help
 
 Exit codes: 0 done, 1 failed, 2 bad input or config, 3 suspended for review.`;
@@ -49,5 +49,5 @@ await runCli(async () => {
     subtitles: !values['no-subtitles'],
     reuseGenerations: values['reuse-generations'],
   });
-  return printOutcome(rt, outcome);
+  return printOutcome(outcome);
 });
