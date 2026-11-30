@@ -31,6 +31,7 @@ export const ParsedSchema = z.object({
   maskedIdea: z.string(),
   quoted: z.boolean(),
 });
+export type Parsed = z.infer<typeof ParsedSchema>;
 
 // ---------- script ----------
 

@@ -47,7 +47,7 @@ describe('pipeline (mock providers)', () => {
 
   // ---------- script ----------
 
-  it('the line never reaches the LLM; the LLM sees [LINE] instead', async () => {
+  it('a quoted line never reaches the LLM; the LLM sees [LINE] instead', async () => {
     const llm = createMockLlm((req) => mockScriptResponder(req));
     rt = await mockRuntime(dir, { llm });
     const out = await startRun(rt, IDEA_QUOTED, REVIEW_OPTS);
@@ -66,16 +66,69 @@ describe('pipeline (mock providers)', () => {
     }
   });
 
-  it('an idea without quotes is spoken whole, and the LLM sees only [LINE]', async () => {
+  // ---------- script, no quotes (ADR 0014) ----------
+
+  const IDEA_NO_QUOTES = 'The old lighthouse keeper tells the storm she is not afraid of it anymore.';
+
+  it('an idea without quotes is spoken whole, and the LLM sees it', async () => {
     const llm = createMockLlm((req) => mockScriptResponder(req));
     rt = await mockRuntime(dir, { llm });
-    const idea = 'The old lighthouse keeper tells the storm she is not afraid of it anymore.';
-    const out = await startRun(rt, idea, REVIEW_OPTS);
+    const out = await startRun(rt, IDEA_NO_QUOTES, REVIEW_OPTS);
     expect(out.status).toBe('done');
-    expect(llm.calls[0]!.prompt).toContain(`<idea>${LINE_PLACEHOLDER}</idea>`);
-    expect(llm.calls[0]!.prompt).not.toContain('lighthouse');
+    expect(llm.calls).toHaveLength(1);
+    expect(llm.calls[0]!.prompt).toContain(`<idea>${IDEA_NO_QUOTES}</idea>`);
+    expect(llm.calls[0]!.system).toMatch(/The idea is itself the spoken line/);
+    expect(`${llm.calls[0]!.system}${llm.calls[0]!.prompt}`).not.toContain(LINE_PLACEHOLDER);
     const tts = await stageRows(out.runId, 'tts');
-    expect(JSON.parse(tts[0]!.input_json!).text).toBe(idea);
+    expect(JSON.parse(tts[0]!.input_json!).text).toBe(IDEA_NO_QUOTES);
+  });
+
+  it('without quotes, the pictures follow the idea but a video prompt never holds the whole line', async () => {
+    rt = await mockRuntime(dir);
+    const out = await startRun(rt, IDEA_NO_QUOTES, REVIEW_OPTS);
+    expect(out.status).toBe('done');
+    const video = await stageRows(out.runId, 'video');
+    expect(video.length).toBeGreaterThan(0);
+    for (const row of video) {
+      const prompt = String(JSON.parse(row.input_json!).prompt);
+      expect(prompt).toContain('lighthouse keeper');
+      expect(containsLine(prompt, IDEA_NO_QUOTES)).toBe(false);
+      expect(prompt).toMatch(/No dialogue/);
+    }
+  });
+
+  it('without quotes, an output that copies the whole idea is rejected, whatever its case and punctuation', async () => {
+    const copy = IDEA_NO_QUOTES.toUpperCase().replace('.', '!');
+    const llm = createMockLlm((req, call) => {
+      const good = mockScriptResponder(req) as { characterAndSetting: string; shots: { prompt: string }[] };
+      return call === 1 ? { ...good, shots: [{ prompt: `Wide shot. ${copy}` }, good.shots[1]] } : good;
+    });
+    rt = await mockRuntime(dir, { llm });
+    const out = await startRun(rt, IDEA_NO_QUOTES, REVIEW_OPTS);
+    expect(out.status).toBe('done');
+    expect(llm.calls).toHaveLength(2);
+    expect(llm.calls[1]!.prompt).toMatch(/contains the words of the spoken line/);
+  });
+
+  it('without quotes, an LLM that always copies the idea fails the run before any paid media', async () => {
+    const llm = createMockLlm((req) => {
+      const good = mockScriptResponder(req) as { characterAndSetting: string };
+      return { ...good, characterAndSetting: `A dark coast. ${IDEA_NO_QUOTES}` };
+    });
+    rt = await mockRuntime(dir, { llm });
+    const out = await startRun(rt, IDEA_NO_QUOTES, REVIEW_OPTS);
+    expect(out.status).toBe('failed');
+    if (out.status === 'failed') expect(out.error).toMatch(/contains the words of the spoken line/);
+    expect(await stageRows(out.runId, 'script')).toHaveLength(3);
+    expect(await stageRows(out.runId, 'tts')).toHaveLength(0);
+  });
+
+  it('with quotes, the system prompt still says that the line is hidden', async () => {
+    const llm = createMockLlm((req) => mockScriptResponder(req));
+    rt = await mockRuntime(dir, { llm });
+    await startRun(rt, IDEA_QUOTED, REVIEW_OPTS);
+    expect(llm.calls[0]!.system).toMatch(/You never see that line/);
+    expect(llm.calls[0]!.system).not.toMatch(/The idea is itself the spoken line/);
   });
 
   it('invalid LLM output is retried with the validation error as feedback', async () => {

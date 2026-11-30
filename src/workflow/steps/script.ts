@@ -4,21 +4,33 @@ import { generateOnceSync } from '../../generation/generate-once.ts';
 import { leaksLine } from '../../text/leak.ts';
 import { LINE_PLACEHOLDER, maskLeaks, parseLine } from '../../text/line.ts';
 import type { PipelineDeps } from '../deps.ts';
-import { type Script, ScriptLoopSchema, ScriptResultSchema, ScriptSchema } from '../schemas.ts';
+import { type Parsed, type Script, ScriptLoopSchema, ScriptResultSchema, ScriptSchema } from '../schemas.ts';
 
 /**
- * script (LLM, ADR 0011): one shared character-and-setting description plus 2 shot prompts.
- * The LLM sees only the masked idea: the line is replaced by [LINE] before the call, and an
- * attempt whose output contains the line's words fails. A schema failure is retried with the
- * validation error as feedback, up to SCRIPT_MAX_ATTEMPTS, then the run fails.
+ * script (LLM, ADR 0011, ADR 0014): one shared character-and-setting description plus 2 shot prompts.
+ * A quoted line is replaced by [LINE] before the call. With no quotes the whole idea is the line,
+ * and the LLM sees it, or it would have nothing to write about. Either way an attempt whose output
+ * contains the line's words fails. A schema failure is retried with the validation error as
+ * feedback, up to SCRIPT_MAX_ATTEMPTS, then the run fails.
  *
  * The LLM always writes 2 shots, because the shot count depends on the voiceover's length, which
  * is known only after TTS. Shot 1 must work alone; a 1-shot video uses shot 1 only.
  */
 
-export const SCRIPT_SYSTEM_PROMPT = `You write visual prompts for a short vertical (9:16) video in a drama series.
+const ABOUT_QUOTED = `The idea you get has its spoken line replaced by ${LINE_PLACEHOLDER}. You never see that line. An off-screen narrator speaks it over the video, so the pictures must fit a spoken line without showing anyone speak.`;
 
-The idea you get has its spoken line replaced by ${LINE_PLACEHOLDER}. You never see that line. An off-screen narrator speaks it over the video, so the pictures must fit a spoken line without showing anyone speak.
+const ABOUT_UNQUOTED =
+  'The idea is itself the spoken line. An off-screen narrator reads all of it aloud, word for word, over the video, so show the scene it describes, without showing anyone speak.';
+
+const RULE_QUOTED = `Never write ${LINE_PLACEHOLDER}, and never make up or quote words for the line.`;
+
+const RULE_UNQUOTED =
+  'Describe what the camera sees in your own words. Never copy the whole idea into your answer, and never quote it.';
+
+export function buildSystemPrompt(quoted: boolean): string {
+  return `You write visual prompts for a short vertical (9:16) video in a drama series.
+
+${quoted ? ABOUT_QUOTED : ABOUT_UNQUOTED}
 
 Return:
 - characterAndSetting: one concrete visual description of the main character(s) and the setting, shared by both shots so they look like one scene: age, look, clothes, place, time of day, light, mood.
@@ -27,19 +39,19 @@ Return:
 Rules:
 - No dialogue: nobody talks, whispers, sings or moves their lips.
 - No text on screen: no captions, subtitles, signs or letters with words.
-- Never write ${LINE_PLACEHOLDER}, and never make up or quote words for the line.
+- ${quoted ? RULE_QUOTED : RULE_UNQUOTED}
 - Vertical framing: keep the subject in the centre, in medium or close shots.`;
+}
 
-export function buildScriptPrompt(maskedIdea: string, quoted: boolean, feedback: string | null): string {
-  const parts = [`<idea>${maskedIdea}</idea>`];
-  if (!quoted) {
-    parts.push(
-      'The whole idea is the spoken line, so you know nothing about it except that it is a short dramatic moment. ' +
-        'Invent a fitting, atmospheric scene with one character.',
-    );
-  }
+export function buildScriptPrompt(idea: string, feedback: string | null): string {
+  const parts = [`<idea>${idea}</idea>`];
   if (feedback) parts.push(`Your previous answer was rejected: ${feedback}\nFix this and answer again.`);
   return parts.join('\n\n');
+}
+
+/** The idea as the LLM sees it: masked when it has quotes, else whole (ADR 0014). */
+export function ideaForLlm(parsed: Parsed): string {
+  return parsed.quoted ? parsed.maskedIdea : parsed.line;
 }
 
 /** Rules the zod schema alone does not express. Returns a problem description, or null. */
@@ -57,7 +69,8 @@ export function checkScript(script: Script, line: string, parts: string[] = []):
 export function createScriptStep(deps: PipelineDeps) {
   return createStep({
     id: 'script',
-    description: 'LLM writes the shared description and 2 shot prompts from the masked idea',
+    description:
+      'LLM writes the shared description and 2 shot prompts from the idea, with a quoted line masked',
     inputSchema: ScriptLoopSchema,
     outputSchema: ScriptLoopSchema,
     execute: async ({ inputData }) => {
@@ -65,12 +78,13 @@ export function createScriptStep(deps: PipelineDeps) {
       const attempt = inputData.attempt + 1;
       const settings = ctx.settings.llm;
       const llm = deps.providers.llm(settings.model, { effort: settings.effort });
-      const system = SCRIPT_SYSTEM_PROMPT;
-      const prompt = buildScriptPrompt(parsed.maskedIdea, parsed.quoted, inputData.feedback);
-      // The line must never reach the LLM (CLAUDE.md, "The word-for-word guarantee"). Only the idea
-      // can carry it: the system prompt is fixed text.
+      const idea = ideaForLlm(parsed);
+      const system = buildSystemPrompt(parsed.quoted);
+      const prompt = buildScriptPrompt(idea, inputData.feedback);
+      // A quoted line must never reach the LLM (CLAUDE.md, "The word-for-word guarantee"). Only the
+      // idea can carry it: the system prompt is fixed text.
       const { parts } = parseLine(ctx.idea);
-      if (maskLeaks(parsed.maskedIdea, parts)) {
+      if (parsed.quoted && maskLeaks(idea, parts)) {
         throw new StageError('script', 'the masked idea still contains the spoken line');
       }
       try {

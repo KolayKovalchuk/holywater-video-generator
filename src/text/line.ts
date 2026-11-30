@@ -15,7 +15,10 @@ export type ParsedLine = {
   line: string;
   /** The quoted parts the line is made of; the whole line when there are no quotes. */
   parts: string[];
-  /** The idea with every quoted part, and every copy of one, replaced by [LINE]. All the LLM ever sees. */
+  /**
+   * The idea with every quoted part, and every copy of one, replaced by [LINE]: what the LLM sees
+   * when the idea has quotes. With no quotes it is only [LINE], and `script` sends the line itself (ADR 0014).
+   */
   maskedIdea: string;
   /** True when the idea had quotes; false when the whole idea is the line. */
   quoted: boolean;

@@ -27,14 +27,18 @@ export function createMockLlm(respond: (req: LlmRequest<unknown>, call: number) 
   };
 }
 
-/** A script the mock "writes" from the masked idea: two shots and one shared description. */
+/**
+ * A script the mock "writes" from the idea: two shots and one shared description. An idea with no
+ * [LINE] is the line itself, so the mock uses only its first half, as a real script must not copy it.
+ */
 export function mockScriptResponder(req: LlmRequest<unknown>): unknown {
   const idea = /<idea>([\s\S]*?)<\/idea>/.exec(req.prompt)?.[1]?.trim() ?? 'a quiet scene';
-  const subject =
-    idea
-      .replace(/\[LINE\]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim() || 'a person alone at night';
+  const words = idea
+    .replace(/\[LINE\]/g, '')
+    .split(/\s+/)
+    .filter((w) => w.length > 0);
+  const kept = idea.includes('[LINE]') ? words : words.slice(0, Math.floor(words.length / 2));
+  const subject = kept.join(' ') || 'a person alone at night';
   return {
     characterAndSetting: `A lone figure in a dim, rain-soaked city street at night, neon reflections, inspired by: ${subject}`,
     shots: [

@@ -6,7 +6,7 @@ import { startRun } from '../src/workflow/runs.ts';
 import type { Runtime } from '../src/workflow/runtime.ts';
 import { cleanup, mockRuntime, NO_REVIEW_OPTS, tempDir } from './helpers.ts';
 
-/** No part of the line reaches the LLM or a video prompt (D5). */
+/** No quoted part of the line reaches the LLM or a video prompt (D5). Ideas without quotes: pipeline.test.ts. */
 
 const CASES: { idea: string; masked: string; parts: string[] }[] = [
   {
@@ -51,7 +51,7 @@ const CASES: { idea: string; masked: string; parts: string[] }[] = [
   },
 ];
 
-describe('no part of the line reaches the LLM or a video prompt (D5)', () => {
+describe('no quoted part of the line reaches the LLM or a video prompt (D5)', () => {
   it.each(CASES)('masks $idea', ({ idea, masked, parts }) => {
     const p = parseLine(idea);
     expect(p.maskedIdea).toBe(masked);

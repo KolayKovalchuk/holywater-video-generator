@@ -34,7 +34,7 @@ One Mastra workflow, one step per stage, each step with zod input and output sch
 | --- | --- | --- |
 | `ingest` | Checks the idea (1–3 sentences), creates the run folder | |
 | `parse_line` | Finds the line by regex, masks it as `[LINE]` | [0001](docs/adr/0001-spoken-line-marked-by-quotes.md), [0003](docs/adr/0003-english-only.md) |
-| `script` | LLM writes the visual prompt for each shot, with one shared description of character and setting | [0011](docs/adr/0011-llm-claude-haiku-5-5.md) |
+| `script` | LLM writes the visual prompt for each shot, with one shared description of character and setting | [0011](docs/adr/0011-llm-claude-haiku-5-5.md), [0014](docs/adr/0014-llm-sees-an-idea-without-quotes.md) |
 | `tts` | Narrator voiceover of the exact line | [0007](docs/adr/0007-voiceover-separate-tts.md), [0008](docs/adr/0008-tts-minimax-speech-02-hd.md) |
 | `verify_audio` | STT on the take, normalised transcript must match the line exactly; regenerate audio up to N tries, then human review (`review` step) | [0009](docs/adr/0009-human-review-after-verify-cap.md), [0010](docs/adr/0010-stt-elevenlabs-scribe.md) |
 | `plan_shots` | Sizes the video to the verified voiceover: 1–2 shots | [0007](docs/adr/0007-voiceover-separate-tts.md) |
@@ -53,7 +53,7 @@ Fixed facts the stages depend on:
 
 The word-for-word guarantee:
 - No LLM picks or rewrites the line.
-- `script` replaces the line with `[LINE]` before the LLM call and fails the attempt if the output contains the line's text.
+- `script` replaces a quoted line with `[LINE]` before the LLM call. With no quotes the whole idea is the line, and the LLM sees it ([ADR 0014](docs/adr/0014-llm-sees-an-idea-without-quotes.md)). In both cases `script` fails the attempt if the output contains the line's text.
 - Video prompts never contain the line and ask for no dialogue. Video requests turn audio off where the model allows it, and `assemble` always drops the video's own audio, so the voiceover is the only audio input.
 - The STT request never contains the line: no prompt, context or keyword list. Language is set to English, audio-event tags are off, and the normaliser drops any non-word token.
 - Subtitle text comes from the input line, never the transcript. Timing comes from the verified take's STT word timings, matched with the same word diff `verify_audio` uses.
@@ -123,7 +123,7 @@ Config: every key and default is in [.env.example](.env.example) and validated i
 
 - Unit tests mock the provider interfaces, with no network. Each model gets one mock next to its mapper.
 - A test kills a run mid-step and resumes it. Write it before building any stage on the workflow.
-- Tests assert that the line never reaches the LLM or a video prompt, and never appears in the STT request.
+- Tests assert that a quoted line never reaches the LLM, that no line reaches a video prompt, and that no line appears in the STT request.
 - Normaliser cases: digits against words ("25" and "twenty-five"), casing, punctuation, names, apostrophes, brackets.
 - A bug fix starts with a test that fails on the old code.
 - An acceptance check runs TTS on a test line with one word removed or swapped and checks it against the original. Any pass blocks the STT choice. The STT fallback is tested the same way.
