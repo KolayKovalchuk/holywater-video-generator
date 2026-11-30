@@ -31,9 +31,12 @@ One Mastra workflow, one step per stage, each step with zod input and output sch
 
 | Stage | Does | Key ADRs |
 | --- | --- | --- |
+| `ingest` | Checks the idea (1–3 sentences), creates the run folder | |
+| `parse_line` | Finds the line by regex, masks it as `[LINE]` | [0001](docs/adr/0001-spoken-line-marked-by-quotes.md), [0003](docs/adr/0003-english-only.md) |
 | `script` | LLM writes the visual prompt for each shot, with one shared description of character and setting | [0011](docs/adr/0011-llm-claude-haiku-5-5.md) |
 | `tts` | Narrator voiceover of the exact line | [0007](docs/adr/0007-voiceover-separate-tts.md), [0008](docs/adr/0008-tts-minimax-speech-02-hd.md) |
-| `verify_audio` | STT on the take, normalised transcript must match the line exactly; regenerate audio up to N tries, then human review | [0009](docs/adr/0009-human-review-after-verify-cap.md), [0010](docs/adr/0010-stt-elevenlabs-scribe.md) |
+| `verify_audio` | STT on the take, normalised transcript must match the line exactly; regenerate audio up to N tries, then human review (`review` step) | [0009](docs/adr/0009-human-review-after-verify-cap.md), [0010](docs/adr/0010-stt-elevenlabs-scribe.md) |
+| `plan_shots` | Sizes the video to the verified voiceover: 1–2 shots | [0007](docs/adr/0007-voiceover-separate-tts.md) |
 | `video` | Text-to-video per shot, nested per-shot workflow via `.foreach()` | [0005](docs/adr/0005-video-provider-fal.md), [0006](docs/adr/0006-video-models.md) |
 | `qc_video` | Probe each shot: length, 9:16, streams | [0012](docs/adr/0012-assembly-ffmpeg-cli.md) |
 | `assemble` | Re-encode and join shots, replace audio with the verified take, burn in subtitles | [0012](docs/adr/0012-assembly-ffmpeg-cli.md), [0013](docs/adr/0013-final-probe-check-and-subtitles.md) |
@@ -83,13 +86,14 @@ Human review:
 ## Stack
 
 - TypeScript, pnpm 10, Node 22.18+ (needed by node-av's native add-on). The pnpm version is pinned in `package.json` (`packageManager`). Without a global pnpm, run it through Corepack: `corepack pnpm <command>`.
+- Node runs the `.ts` files directly (type stripping), with no build step: only erasable syntax, and imports end in `.ts`.
 - `@mastra/core` 1.86.0 and `@mastra/libsql` (SQLite file) for workflow state ([ADR 0004](docs/adr/0004-orchestrator-mastra.md)).
 - `@libsql/client` for the `generation_jobs` table, in the same file as the snapshots. It is the same version `@mastra/libsql` uses: keep a single copy in the lockfile.
 - `@fal-ai/client` queue API for video, TTS and STT ([ADR 0005](docs/adr/0005-video-provider-fal.md)).
 - LLM through Mastra's model router, which reads `ANTHROPIC_API_KEY` itself. Don't add an AI SDK provider package ([ADR 0011](docs/adr/0011-llm-claude-haiku-5-5.md)).
 - `node-av` and `@seydx/node-av-ffmpeg`, both pinned to 7.1.0 (FFmpeg 8.1.3). The FFmpeg CLI package is an optional peer of node-av, so it is a direct dependency. `node-av` is the only entry in `onlyBuiltDependencies` in `pnpm-workspace.yaml` ([ADR 0012](docs/adr/0012-assembly-ffmpeg-cli.md)).
 - zod for every stage schema and the probe result.
-- Dev: TypeScript, `@types/node` 22 (the lowest supported Node), Vitest.
+- Dev: TypeScript, `@types/node` 22 (the lowest supported Node), Vitest, Biome (lint and format).
 
 Models, with the fallback after the slash. Model IDs, prices and limits are in each ADR:
 - LLM: Claude Haiku 5.5 / Gemini 3.8 Flash; Claude Sonnet 5.5 is the upgrade ([ADR 0011](docs/adr/0011-llm-claude-haiku-5-5.md)).
@@ -97,16 +101,18 @@ Models, with the fallback after the slash. Model IDs, prices and limits are in e
 - TTS: MiniMax Speech-02 HD / Eleven Multilingual v2 ([ADR 0008](docs/adr/0008-tts-minimax-speech-02-hd.md)).
 - STT: ElevenLabs Scribe / Whisper large-v3 ([ADR 0010](docs/adr/0010-stt-elevenlabs-scribe.md)).
 
-Config named in the docs: `LLM_MODEL`, `VIDEO_MODEL`, `FFMPEG_PATH`, `ANTHROPIC_API_KEY`, `FAL_KEY` (read by `@fal-ai/client`).
+Config: every key and default is in [.env.example](.env.example) and validated in `src/config/config.ts`. The keys are `ANTHROPIC_API_KEY` (read by Mastra's model router) and `FAL_KEY`.
 
 ## Commands
 
-The planned CLI (not built yet):
-- `pnpm generate` — one run, from idea to video file. `--no-review` fails at the verify cap instead of suspending. `--no-subtitles` turns off burn-in.
+- `pnpm generate "<idea>"` — one run, from idea to video file. `--no-review` fails at the verify cap instead of suspending. `--no-subtitles` turns off burn-in. `--resolution 1080p` for final videos. `--mock` runs offline with every model mocked. `--reuse-generations` (dev only) reuses finished paid jobs from earlier runs.
 - `pnpm review <runId>` — shows the word diff and the take's path, then resumes with `approve`, `regenerate` or `fail` and an optional note.
-- `pnpm resume <runId>` — restarts an interrupted run. It waits up to ~15 s for the run lease to expire, and explains why.
+- `pnpm resume <runId>` — restarts an interrupted run, or re-runs a failed one from the failed step. It waits up to ~15 s for the run lease to expire, and explains why.
 - `pnpm eval` — runs the eval set (6–8 ideas) unattended.
 - `pnpm smoke` — offline check: FFmpeg runs and has the `subtitles` filter, makes test media, runs `assemble` and `qc_final`, burns a test subtitle and checks the mux. CI runs it with no FFmpeg setup step.
+- `pnpm eval:compare <a.md> <b.md>` — compares two eval reports, recomputed from the database.
+- `pnpm acceptance:stt` — the STT acceptance check (paid, cents).
+- `pnpm check` — typecheck, lint, tests and smoke. Run it before every commit.
 
 `pnpm generate` and `pnpm smoke` check at start that the FFmpeg binary runs and has the `subtitles` filter.
 
@@ -120,11 +126,11 @@ The planned CLI (not built yet):
 
 ## Open decisions
 
-These are not decided yet. Ask before choosing one, and record the answer in `architecture.md`, or in an ADR if it is hard to undo:
-- N, the verify retry cap, and the CLI exit code for "suspended".
-- The libSQL file path (suggested `runs/mastra.db`).
-- The `generation_jobs` schema and the run folder layout.
-- The error-policy table, the pipeline diagram, observability, and any human-in-the-loop points besides the voiceover.
+None open now. The verify cap, the exit codes, the libSQL path, the `generation_jobs` schema, the run folder layout, the error policy and the other human-in-the-loop points are settled in `architecture.md`. When a new design question comes up, ask before choosing, and record the answer in `architecture.md`, or in an ADR if it is hard to undo.
+
+## Skills
+
+Project skills in `.claude/skills/` hold the step-by-step recipes for common changes: adding a model adapter, adding or changing a stage, Mastra workflow patterns verified on the installed version, inspecting a run, running evals and paid checks, and the doc rules.
 
 ## Mastra API reference
 
