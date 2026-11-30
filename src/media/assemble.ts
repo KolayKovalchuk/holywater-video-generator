@@ -45,10 +45,11 @@ export function assembleArgs(input: AssembleInput, cwd: string): string[] {
   } else {
     filters.push('[vc]null[vo]');
   }
+  // asetpts: after loudnorm, adelay's silence loses its timestamps and is written as a gap instead.
   const leadMs = Math.round(input.leadInS * 1000);
   filters.push(
     `[${n}:a]aresample=48000,aformat=channel_layouts=stereo,loudnorm=I=-16:TP=-1.5:LRA=11,` +
-      `aresample=48000,adelay=${leadMs}:all=1,apad,atrim=duration=${input.totalS.toFixed(3)}[ao]`,
+      `aresample=48000,adelay=${leadMs}:all=1,asetpts=N/SR/TB,apad,atrim=duration=${input.totalS.toFixed(3)}[ao]`,
   );
 
   const args = ['-y'];
