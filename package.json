@@ -16,6 +16,7 @@
     "eval": "node --disable-warning=ExperimentalWarning src/cli/eval.ts",
     "eval:compare": "node --disable-warning=ExperimentalWarning src/cli/eval-compare.ts",
     "acceptance:stt": "node --disable-warning=ExperimentalWarning src/cli/stt-acceptance.ts",
+    "studio": "node --disable-warning=ExperimentalWarning src/cli/studio.ts",
     "typecheck": "tsc --noEmit -p .",
     "lint": "biome check .",
     "format": "biome check --write .",
@@ -27,6 +28,7 @@
     "@libsql/client": "^0.18.0",
     "@mastra/core": "1.86.0",
     "@mastra/libsql": "^1.32.0",
+    "@mastra/observability": "1.24.3",
     "@seydx/node-av-ffmpeg": "7.1.0",
     "node-av": "7.1.0",
     "zod": "^4.6.7"
@@ -34,6 +36,7 @@
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
     "@types/node": "^22.20.7",
+    "mastra": "1.40.2",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }

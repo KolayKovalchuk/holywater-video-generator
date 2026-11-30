@@ -14,6 +14,7 @@ import {
   ShotStateSchema,
   VoiceStateSchema,
 } from './schemas.ts';
+import { traceOptions } from './tracing.ts';
 
 /**
  * The three end states of a run (done, failed, suspended for review) and the operations the CLI
@@ -103,7 +104,10 @@ export async function startRun(rt: Runtime, idea: string, options: RunOptions): 
   const settings = runSettingsFrom(rt.config, options, rt.providers.mode);
   const run = await rt.workflow.createRun();
   rt.logger.info('run started', { runId: run.runId, mode: rt.providers.mode });
-  const result = (await run.start({ inputData: { idea, settings } })) as AnyResult;
+  const result = (await run.start({
+    inputData: { idea, settings },
+    tracingOptions: traceOptions(run.runId, rt.providers.mode),
+  })) as AnyResult;
   return toOutcome(rt, run.runId, result);
 }
 
@@ -211,7 +215,10 @@ export async function resumeRun(
         runId,
         new_attempts: capped,
       });
-      const result = (await run.timeTravel(target as Parameters<typeof run.timeTravel>[0])) as AnyResult;
+      const result = (await run.timeTravel({
+        ...target,
+        tracingOptions: traceOptions(runId, rt.providers.mode),
+      } as Parameters<typeof run.timeTravel>[0])) as AnyResult;
       return toOutcome(rt, runId, result);
     }
     default: {
@@ -221,7 +228,9 @@ export async function resumeRun(
       let told = false;
       for (;;) {
         try {
-          const result = (await run.restart()) as AnyResult;
+          const result = (await run.restart({
+            tracingOptions: traceOptions(runId, rt.providers.mode),
+          })) as AnyResult;
           return toOutcome(rt, runId, result);
         } catch (error) {
           if (!isLeaseHeld(error) || Date.now() > deadline) {

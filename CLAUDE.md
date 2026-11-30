@@ -81,6 +81,8 @@ Providers and paid calls:
 State:
 - `generation_jobs`, in the same libSQL file as the Mastra snapshots, is the only store for job state and latency: one row per attempt, LLM calls included. It holds no prices or cost estimates. Don't add a second copy, such as a `manifest.json` or a run summary file.
 - Resume reads only `generation_jobs` and the Mastra snapshots.
+- Traces are for viewing only. No code reads them, and tracing never fails a run ([ADR 0017](docs/adr/0017-local-traces-with-mastra.md)).
+- Every paid call in a step passes the step's span to `generateOnce`. Commands open a runtime through `openRuntime`, so that `runCli` saves the last spans.
 - Media files live in `runs/<runId>/`.
 
 Workflow:
@@ -103,10 +105,11 @@ Human review:
 - `@mastra/core` 1.86.0 and `@mastra/libsql` (SQLite file) for workflow state ([ADR 0004](docs/adr/0004-orchestrator-mastra.md)).
 - `@libsql/client` for the `generation_jobs` table, in the same file as the snapshots. It is the same version `@mastra/libsql` uses: keep a single copy in the lockfile.
 - `@fal-ai/client` queue API for video, TTS and STT ([ADR 0005](docs/adr/0005-video-provider-fal.md)).
+- `@mastra/observability` for traces, with `MastraStorageExporter` only. Don't add another exporter, metrics or DuckDB ([ADR 0017](docs/adr/0017-local-traces-with-mastra.md)).
 - LLM through Mastra's model router, which gets `LLM_API_KEY` explicitly. Don't add an AI SDK provider package ([ADR 0015](docs/adr/0015-any-router-model-as-script-llm.md)).
 - `node-av` and `@seydx/node-av-ffmpeg`, both pinned to 7.1.0 (FFmpeg 8.1.3). The FFmpeg CLI package is an optional peer of node-av, so it is a direct dependency. `node-av` is the only entry in `onlyBuiltDependencies` in `pnpm-workspace.yaml` ([ADR 0012](docs/adr/0012-assembly-ffmpeg-cli.md)).
 - zod for every stage schema and the probe result.
-- Dev: TypeScript, `@types/node` 22 (the lowest supported Node), Vitest, Biome (lint and format).
+- Dev: TypeScript, `@types/node` 22 (the lowest supported Node), Vitest, Biome (lint and format), `mastra` (only for `pnpm studio`).
 
 Models, with the fallback after the slash. Model IDs, prices and limits are in each ADR:
 - LLM: Claude Haiku 5.5 by default ([ADR 0011](docs/adr/0011-llm-claude-haiku-5-5.md)), or any model of Mastra's router ([ADR 0015](docs/adr/0015-any-router-model-as-script-llm.md)).
@@ -125,6 +128,7 @@ Config: every key and default is in [.env.example](.env.example) and validated i
 - `pnpm smoke` — offline check: FFmpeg runs and has the `subtitles` filter, makes test media, runs `assemble` and `qc_final`, burns a test subtitle and checks the mix. CI runs it with no FFmpeg setup step.
 - `pnpm eval:compare <a.md> <b.md>` — compares two eval reports, recomputed from the database.
 - `pnpm acceptance:stt` — the STT acceptance check (paid, cents).
+- `pnpm studio` — Mastra Studio on the stored traces, at localhost:4111. It serves no workflows, so nothing can be started from it.
 - `pnpm check` — typecheck, lint, tests and smoke. Run it before every commit.
 
 `pnpm generate` and `pnpm smoke` check at start that the FFmpeg binary runs and has the `subtitles` filter.
@@ -133,7 +137,7 @@ Config: every key and default is in [.env.example](.env.example) and validated i
 
 - Unit tests mock the provider interfaces, with no network. Each model gets one mock next to its mapper.
 - A test kills a run mid-step and resumes it. Write it before building any stage on the workflow.
-- Tests assert that a quoted line never reaches the LLM, that no line reaches a video prompt, that no line appears in an STT request, and that the sound of a clip with words never reaches the final video.
+- Tests assert that a quoted line never reaches the LLM (nor its trace spans), that no line reaches a video prompt, that no line appears in an STT request, and that the sound of a clip with words never reaches the final video.
 - Normaliser cases: digits against words ("25" and "twenty-five"), casing, punctuation, names, apostrophes, brackets.
 - A bug fix starts with a test that fails on the old code.
 - An acceptance check runs TTS on a test line with one word removed or swapped and checks it against the original. Any pass blocks the STT choice. The STT fallback is tested the same way.

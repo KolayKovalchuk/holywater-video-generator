@@ -3,6 +3,7 @@ import { ConsoleLogger } from '@mastra/core/logger';
 import { Mastra } from '@mastra/core/mastra';
 import { LibSQLStore } from '@mastra/libsql';
 import type { AppConfig } from '../config/config.ts';
+import { errorMessage } from '../core/errors.ts';
 import { createLogger, type Logger } from '../core/logger.ts';
 import { type Db, openDb } from '../db/db.ts';
 import { DecisionsRepo } from '../db/decisions.ts';
@@ -18,6 +19,7 @@ import {
   type Pipeline,
   type ScriptOnlyPipeline,
 } from './pipeline.ts';
+import { createObservability } from './tracing.ts';
 
 export type RuntimeOptions = {
   config: AppConfig;
@@ -71,7 +73,9 @@ export async function createRuntime(opts: RuntimeOptions): Promise<Runtime> {
   const deps: PipelineDeps = { providers, jobs, decisions, logger, runsDir: config.runsDir };
   const pipeline = buildPipeline(deps, { shotConcurrency: config.SHOT_CONCURRENCY });
   const storage = new LibSQLStore({ id: 'pipeline-store', url: config.dbUrl });
+  const observability = createObservability();
   const mastra = new Mastra({
+    observability,
     workflows: { videoPipeline: pipeline, scriptOnly: buildScriptOnlyPipeline(deps) },
     storage,
     logger: new ConsoleLogger({
@@ -80,6 +84,7 @@ export async function createRuntime(opts: RuntimeOptions): Promise<Runtime> {
   });
   const workflow = mastra.getWorkflow('videoPipeline') as unknown as Pipeline;
   const scriptWorkflow = mastra.getWorkflow('scriptOnly') as unknown as ScriptOnlyPipeline;
+  let closed = false;
   return {
     config,
     db,
@@ -92,6 +97,12 @@ export async function createRuntime(opts: RuntimeOptions): Promise<Runtime> {
     scriptWorkflow,
     logger,
     async close() {
+      if (closed) return;
+      closed = true;
+      // Spans are written in batches: without this, a command that exits loses the last ones.
+      await observability.shutdown().catch((error: unknown) => {
+        logger.warn('the last trace spans were not saved', { error: errorMessage(error) });
+      });
       db.close();
     },
   };

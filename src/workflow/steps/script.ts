@@ -73,7 +73,7 @@ export function createScriptStep(deps: PipelineDeps) {
       'LLM writes the shared description and 2 shot prompts from the idea, with a quoted line masked',
     inputSchema: ScriptLoopSchema,
     outputSchema: ScriptLoopSchema,
-    execute: async ({ inputData }) => {
+    execute: async ({ inputData, tracingContext }) => {
       const { ctx, parsed } = inputData;
       const attempt = inputData.attempt + 1;
       const settings = ctx.settings.llm;
@@ -89,7 +89,7 @@ export function createScriptStep(deps: PipelineDeps) {
       }
       try {
         const { result } = await generateOnceSync(
-          deps,
+          { ...deps, span: tracingContext?.currentSpan },
           {
             runId: ctx.runId,
             stage: 'script',
@@ -99,8 +99,8 @@ export function createScriptStep(deps: PipelineDeps) {
             model: llm.model,
           },
           { system, prompt, effort: settings.effort },
-          async (signal) => {
-            const r = await llm.generateObject({ schema: ScriptSchema, system, prompt }, signal);
+          async (signal, span) => {
+            const r = await llm.generateObject({ schema: ScriptSchema, system, prompt, span }, signal);
             return r.object;
           },
           { timeoutMs: settings.timeoutMs, reuse: ctx.settings.options.reuseGenerations },

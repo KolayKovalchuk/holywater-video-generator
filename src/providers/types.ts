@@ -1,3 +1,4 @@
+import type { AnySpan } from '@mastra/core/observability';
 import type { z } from 'zod';
 
 /**
@@ -73,6 +74,8 @@ export type LlmRequest<T> = {
   schema: z.ZodType<T>;
   system: string;
   prompt: string;
+  /** The trace span of the paid call (`script`). The provider puts the model's own spans under it. */
+  span?: AnySpan | undefined;
 };
 
 export type LlmResult<T> = {

@@ -28,6 +28,10 @@ node -e 'import("@libsql/client").then(async ({createClient}) => { const r = awa
 
 Workflow status and step outputs: use `peekRun` / `getWorkflowRunById` from `src/workflow/runs.ts` (see `mastra-workflow-patterns` for the state shape).
 
+## Traces
+
+`pnpm studio` (localhost:4111, Observability → Traces) shows each step, every pass of a loop, every paid call and the LLM's input, answer and tokens. Traces are named `run <runId>`: one per start, restart or retry. They explain a run. Don't decide from them what to resume: a killed run loses its last spans and leaves others open.
+
 ## Reading `generation_jobs`
 
 | status | Meaning | What resume does |

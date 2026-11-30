@@ -82,13 +82,18 @@ export async function preflight(config: AppConfig, mode: 'real' | 'mock'): Promi
   await checkFfmpeg();
 }
 
+/** The runtimes this command opened. `runCli` closes them, which saves their last trace spans. */
+const open: Runtime[] = [];
+
 export async function openRuntime(config: AppConfig, mode: 'real' | 'mock'): Promise<Runtime> {
-  return createRuntime({ config, mode });
+  const rt = await createRuntime({ config, mode });
+  open.push(rt);
+  return rt;
 }
 
 /** Opens a runtime in the mode the run was started in (stored in its settings). */
 export async function openRuntimeForRun(config: AppConfig, runId: string): Promise<Runtime> {
-  const probe = await createRuntime({ config, mode: 'mock' });
+  const probe = await openRuntime(config, 'mock');
   const state = await probe.workflow.getWorkflowRunById(runId);
   if (!state) {
     await probe.close();
@@ -98,7 +103,7 @@ export async function openRuntimeForRun(config: AppConfig, runId: string): Promi
   if (settings?.providerMode !== 'real') return probe;
   await probe.close();
   checkKeysAndModels(configForRun(config, settings), 'real');
-  return createRuntime({ config, mode: 'real' });
+  return openRuntime(config, 'real');
 }
 
 const out = (line = '') => process.stdout.write(`${line}\n`);
@@ -152,6 +157,7 @@ export async function runCli(main: () => Promise<number>): Promise<void> {
     if (!config && process.env.DEBUG) process.stderr.write(`${(error as Error).stack}\n`);
     process.exitCode = config ? EXIT.config : EXIT.failed;
   }
+  for (const rt of open) await rt.close().catch(() => undefined);
   // Mastra and libSQL keep handles open; the command is done.
   process.exit(process.exitCode ?? 0);
 }

@@ -30,6 +30,11 @@ Most used: `docs-workflows-control-flow.md`, `docs-workflows-suspend-and-resume.
 | `workflow.getWorkflowRunById(runId)` | Returns `{ status, payload (the run input), result, error, steps, ... }`. Nested step IDs look like `voiceover-round.voiceover-take.tts` and `shot[0].shot-attempt.video`. |
 | `createWorkflowStateReader(state).getSuspendedStep()?.suspendPayload` | The payload passed to `suspend()`: how `pnpm review` reads the take to show. |
 | Nested workflow run IDs | Can change on recovery; use the top-level `runId` carried in `inputData.ctx` for idempotency keys. |
+| Tracing: an exit without `observability.shutdown()` | The last batch (up to 5 s) is lost. A short run saves nothing. `runCli` closes every runtime it opened. |
+| Tracing: an agent that is not registered in Mastra | No spans, unless the call gets `tracingContext: { currentSpan }`. |
+| Tracing: `run.resume()` / `run.restart()` / `run.timeTravel()` | `resume` continues the trace. The other two start a new one: pass `tracingOptions` again. Spans of a killed process stay open. |
+| Tracing: a step that returns normally after a failed attempt | Its span says "success". The paid-call span under it has the job's status. |
+| `mastra dev` | Listens on all network interfaces unless the Mastra config sets `server.host`. |
 | Step errors | Become `result.error` with the original message; `StageError` messages start with `[stage]`. |
 
 ## Settings used here

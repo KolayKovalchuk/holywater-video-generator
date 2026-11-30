@@ -47,6 +47,8 @@ export function createMastraLlm(model: string, settings: LlmSettings, apiKey: st
           providerOptions: providerOptionsFor(model, settings),
           modelSettings: { maxRetries: 2, temperature: 0.7 },
           ...(signal ? { abortSignal: signal } : {}),
+          // The agent is not registered in Mastra, so without this its spans are not recorded (ADR 0017).
+          ...(req.span ? { tracingContext: { currentSpan: req.span } } : {}),
         })
         .catch((error: unknown) => {
           throw classifyLlmError(error, model);

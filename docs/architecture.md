@@ -32,7 +32,7 @@ flowchart TD
   fal -.-> verify_audio
   fal -.-> video
   fal -.-> verify_clip_audio
-  db[("runs/mastra.db: Mastra snapshots, generation_jobs, verify_decisions")]
+  db[("runs/mastra.db: Mastra snapshots, generation_jobs, verify_decisions, traces")]
   files[("runs/runId/: media files")]
 ```
 
@@ -232,6 +232,7 @@ Commands and flags: [README](../README.md). Exit codes:
 
 ## Observability
 - `generation_jobs`: status and latency of every paid attempt; `verify_decisions`: every verdict. Cost is not recorded.
+- Traces: one span per step and pass, one per paid call, and the LLM's own spans, in `mastra_ai_spans` in the same file. `pnpm studio` shows them. They are for viewing only: what is recorded and why is in [ADR 0017](adr/0017-local-traces-with-mastra.md). Code: [`src/workflow/tracing.ts`](../src/workflow/tracing.ts), [`src/generation/call-span.ts`](../src/generation/call-span.ts). A result taken from its row (a resume, `--reuse-generations`) makes no call and has no span.
 - Logs: one line per event on stderr (`LOG_LEVEL`, default `info`), e.g. `video shot 1 try 1: submitted request_id=…`. Mastra's own logger is silent unless `MASTRA_LOG_LEVEL` is set.
 - `pnpm eval` writes the report described in [`evals/`](../evals/).
-- No tracing tool and no dashboards ([cut corners](cut-corners.md)).
+- No metrics dashboards and no alerts ([cut corners](cut-corners.md)).

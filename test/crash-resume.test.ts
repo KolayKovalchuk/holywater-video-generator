@@ -103,6 +103,12 @@ describe('crash-resume', () => {
       // After the kill the fake fal queue saw only the stages that had not started yet.
       const notStarted = stage === 'video' ? 1 : 0;
       expect(await fake.submittedCount()).toBe(submittedBefore + notStarted);
+      // The resumed part of the run is a trace of its own, found by the run ID (ADR 0017).
+      await rt.close();
+      const traces = await db.execute(
+        'SELECT name, endedAt FROM mastra_ai_spans WHERE parentSpanId IS NULL AND endedAt IS NOT NULL',
+      );
+      expect(traces.rows.map((r) => r.name)).toEqual([`run ${runId} (mock)`]);
       db.close();
       await rt.close();
     },

@@ -119,7 +119,7 @@ export function createVideoStep(deps: PipelineDeps) {
     description: 'Text-to-video for one shot',
     inputSchema: ShotStateSchema,
     outputSchema: ShotStateSchema,
-    execute: async ({ inputData }) => {
+    execute: async ({ inputData, tracingContext }) => {
       const s = inputData;
       const { settings } = s.ctx;
       const attempt = s.attempt + 1;
@@ -127,7 +127,7 @@ export function createVideoStep(deps: PipelineDeps) {
       const label = `video shot ${s.shotIndex + 1} try ${attempt}`;
       try {
         const { result } = await generateOnceQueued(
-          deps,
+          { ...deps, span: tracingContext?.currentSpan },
           {
             runId: s.ctx.runId,
             stage: 'video',
@@ -226,7 +226,7 @@ export function createVerifyClipAudioStep(deps: PipelineDeps) {
     description: "STT on the clip's own audio; any word leaves that sound out of the mix",
     inputSchema: ShotStateSchema,
     outputSchema: ShotStateSchema,
-    execute: async ({ inputData }) => {
+    execute: async ({ inputData, tracingContext }) => {
       const s: ShotState = { ...inputData, useSound: false };
       if (!s.ok || !s.videoUrl) return s; // the shot failed: shot_result reports it
       const label = `verify_clip_audio shot ${s.shotIndex + 1}`;
@@ -239,7 +239,7 @@ export function createVerifyClipAudioStep(deps: PipelineDeps) {
       let result: SttResult;
       try {
         ({ result } = await generateOnceQueued(
-          deps,
+          { ...deps, span: tracingContext?.currentSpan },
           {
             runId: s.ctx.runId,
             stage: 'verify_clip_audio',

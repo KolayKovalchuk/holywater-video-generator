@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ConfigError,
   GenerationFailedError,
@@ -234,6 +234,30 @@ describe('generateOnce', () => {
     const [row] = await jobs.listByRun('run-2');
     expect(row).toMatchObject({ status: 'done', latency_ms: null });
     expect(row!.reused_from).toBeTruthy();
+  });
+
+  it('a trace span never fails a call that was paid for (ADR 0017)', async () => {
+    const child = { end: vi.fn(), error: vi.fn() };
+    const span = { createChildSpan: () => child } as never;
+    const { provider } = fakeProvider();
+    // The span looks up the row once more, after the result was stored: that read fails.
+    provider.result = async () => {
+      vi.spyOn(jobs, 'findByKey')
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(new Error('database is locked'));
+      return { url: 'https://x/paid' };
+    };
+    const r = await generateOnceQueued({ ...deps(), span }, id(), provider, { text: 'hi' }, opts);
+    expect(r.result.url).toBe('https://x/paid');
+    expect(child.end).toHaveBeenCalledWith({ metadata: { job_id: null, status: null } });
+  });
+
+  it('a result that was stored before makes no span: nothing was called', async () => {
+    const createChildSpan = vi.fn(() => ({ end: vi.fn(), error: vi.fn() }));
+    const traced = { ...deps(), span: { createChildSpan } as never };
+    await generateOnceQueued(traced, id(), fakeProvider().provider, { text: 'hi' }, opts);
+    await generateOnceQueued(traced, id(), fakeProvider().provider, { text: 'hi' }, opts);
+    expect(createChildSpan).toHaveBeenCalledTimes(1);
   });
 
   it('records synchronous LLM calls as one row per attempt', async () => {

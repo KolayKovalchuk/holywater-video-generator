@@ -40,7 +40,7 @@ export function createTtsStep(deps: PipelineDeps) {
     description: 'Voiceover of the exact line',
     inputSchema: VoiceStateSchema,
     outputSchema: VoiceStateSchema,
-    execute: async ({ inputData }) => {
+    execute: async ({ inputData, tracingContext }) => {
       const s = inputData;
       const { settings } = s.ctx;
       const attempt = s.attempt + 1;
@@ -48,7 +48,7 @@ export function createTtsStep(deps: PipelineDeps) {
       let result: { audioUrl: string };
       try {
         ({ result } = await generateOnceQueued(
-          deps,
+          { ...deps, span: tracingContext?.currentSpan },
           {
             runId: s.ctx.runId,
             stage: 'tts',
@@ -114,7 +114,7 @@ export function createVerifyStep(deps: PipelineDeps) {
     description: 'STT on the take; the normalised transcript must match the line exactly',
     inputSchema: VoiceStateSchema,
     outputSchema: VoiceStateSchema,
-    execute: async ({ inputData }) => {
+    execute: async ({ inputData, tracingContext }) => {
       const s = inputData;
       const cur = s.current;
       if (!cur) return s; // the TTS try failed: nothing to verify
@@ -124,7 +124,7 @@ export function createVerifyStep(deps: PipelineDeps) {
       let result: SttResult;
       try {
         ({ result } = await generateOnceQueued(
-          deps,
+          { ...deps, span: tracingContext?.currentSpan },
           {
             runId: s.ctx.runId,
             stage: 'verify_audio',

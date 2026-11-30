@@ -1,3 +1,4 @@
+import type { AnySpan } from '@mastra/core/observability';
 import {
   ConfigError,
   errorMessage,
@@ -12,6 +13,7 @@ import type { Logger } from '../core/logger.ts';
 import { backoffMs, sleep } from '../core/time.ts';
 import type { JobRow, JobStage, JobsRepo, ProviderKind } from '../db/jobs.ts';
 import type { QueuedProvider } from '../providers/types.ts';
+import { withCallSpan } from './call-span.ts';
 
 /**
  * generateOnce: the one wrapper every paid call goes through (ADR 0004, ADR 0005).
@@ -40,7 +42,8 @@ export type JobIdentity = {
   model: string;
 };
 
-export type GenerateDeps = { jobs: JobsRepo; logger: Logger };
+/** `span`: the step's trace span. A call made without it is not traced. */
+export type GenerateDeps = { jobs: JobsRepo; logger: Logger; span?: AnySpan | undefined };
 
 export type GenerateOptions = {
   timeoutMs: number;
@@ -118,11 +121,9 @@ export async function generateOnceQueued<Req, Res>(
 ): Promise<Generated<Res>> {
   const request = provider.mapInput(req);
   const keys = jobKeys(id, request);
-  const retries = opts.maxTransientRetries ?? 3;
-  const baseMs = opts.backoffBaseMs ?? 1_000;
   const what = label(id);
 
-  let row = await deps.jobs.findByKey(keys.idempotencyKey);
+  const row = await deps.jobs.findByKey(keys.idempotencyKey);
   if (row?.status === 'done' && row.output_json) {
     return { result: JSON.parse(row.output_json) as Res, job: row, reused: false };
   }
@@ -137,6 +138,31 @@ export async function generateOnceQueued<Req, Res>(
     const reused = await reuseFromEarlierRun<Res>(deps, id, request, keys);
     if (reused) return reused;
   }
+  return withCallSpan(
+    deps.span,
+    { name: what, model: id.model, jobs: deps.jobs, idempotencyKey: keys.idempotencyKey },
+    () => submitAndWait(deps, id, provider, req, opts, { request, keys, row }),
+  );
+}
+
+/** Submits the job, or finds the one that was submitted before, and polls it to its end. */
+async function submitAndWait<Req, Res>(
+  deps: GenerateDeps,
+  id: JobIdentity,
+  provider: QueuedProvider<Req, Res>,
+  req: Req,
+  opts: GenerateOptions,
+  found: {
+    request: Record<string, unknown>;
+    keys: { idempotencyKey: string; contentKey: string };
+    row: JobRow | undefined;
+  },
+): Promise<Generated<Res>> {
+  const { request, keys } = found;
+  const retries = opts.maxTransientRetries ?? 3;
+  const baseMs = opts.backoffBaseMs ?? 1_000;
+  const what = label(id);
+  let { row } = found;
 
   const started = Date.now();
   let requestId = row?.request_id ?? null;
@@ -257,12 +283,12 @@ export async function generateOnceSync<R>(
   deps: GenerateDeps,
   id: JobIdentity,
   request: unknown,
-  call: (signal: AbortSignal) => Promise<R>,
+  call: (signal: AbortSignal, span: AnySpan | undefined) => Promise<R>,
   opts: Pick<GenerateOptions, 'timeoutMs' | 'reuse'>,
 ): Promise<Generated<R>> {
   const keys = jobKeys(id, request);
   const what = label(id);
-  let row = await deps.jobs.findByKey(keys.idempotencyKey);
+  const row = await deps.jobs.findByKey(keys.idempotencyKey);
   if (row?.status === 'done' && row.output_json) {
     return { result: JSON.parse(row.output_json) as R, job: row, reused: false };
   }
@@ -273,11 +299,24 @@ export async function generateOnceSync<R>(
     const reused = await reuseFromEarlierRun<R>(deps, id, request, keys);
     if (reused) return reused;
   }
-  row ??= await deps.jobs.insert({ ...id, ...keys, input: request }, 'submitting');
+  const job = row ?? (await deps.jobs.insert({ ...id, ...keys, input: request }, 'submitting'));
+  return withCallSpan(
+    deps.span,
+    { name: what, model: id.model, jobs: deps.jobs, idempotencyKey: keys.idempotencyKey },
+    (span) => callOnce(deps, what, job, (signal) => call(signal, span), opts.timeoutMs),
+  );
+}
 
+async function callOnce<R>(
+  deps: GenerateDeps,
+  what: string,
+  row: JobRow,
+  call: (signal: AbortSignal) => Promise<R>,
+  timeoutMs: number,
+): Promise<Generated<R>> {
   const started = Date.now();
   try {
-    const result = await call(AbortSignal.timeout(opts.timeoutMs));
+    const result = await call(AbortSignal.timeout(timeoutMs));
     await deps.jobs.update(row.id, {
       status: 'done',
       error: null,
@@ -285,7 +324,7 @@ export async function generateOnceSync<R>(
       latency_ms: Date.now() - started,
     });
     deps.logger.info(`${what}: done`, { latency_ms: Date.now() - started });
-    const finished = (await deps.jobs.findByKey(keys.idempotencyKey)) ?? row;
+    const finished = (await deps.jobs.findByKey(row.idempotency_key)) ?? row;
     return { result, job: finished, reused: false };
   } catch (error) {
     const noAnswer = error instanceof ConfigError || error instanceof TransientError;

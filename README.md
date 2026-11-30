@@ -67,6 +67,7 @@ A run ends in one of three states. The exit code says which.
 | `pnpm eval` | runs the eval set in [evals/ideas.json](evals/ideas.json) unattended and writes `evals/report-<label>.md` (`--label`, `--only`, `--script-only`, `--mock`) |
 | `pnpm eval:compare <a.md> <b.md>` | compares two eval reports, recomputed from the database |
 | `pnpm acceptance:stt` | the STT acceptance check (ADR 0010): altered takes must fail, correct takes must pass; writes `evals/stt-acceptance.md` (paid) |
+| `pnpm studio` | opens Mastra Studio with the trace of every run, at <http://localhost:4111> (Observability → Traces); a viewer only, nothing can be started from it |
 | `pnpm check` | typecheck, lint, tests and smoke |
 
 ## Where things are
@@ -74,7 +75,7 @@ A run ends in one of three states. The exit code says which.
 | Path | Holds |
 | --- | --- |
 | `runs/<runId>/` | media: voiceover takes, shots, subtitles, `final.mp4` |
-| `runs/mastra.db` | workflow snapshots, `generation_jobs` (every paid attempt: status, latency) and `verify_decisions` |
+| `runs/mastra.db` | workflow snapshots, `generation_jobs` (every paid attempt: status, latency), `verify_decisions` and traces |
 | `src/workflow/` | the Mastra workflow and its steps |
 | `src/providers/` | one spec per model: mapper, mock, fal OpenAPI schema |
 | `src/media/` | the only code that runs FFmpeg |
