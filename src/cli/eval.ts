@@ -6,6 +6,7 @@ import { InputError } from '../core/errors.ts';
 import { loadIdeas } from '../eval/ideas.ts';
 import { type EvalKind, type RunMetrics, runMetrics, sttFalseFailureRate } from '../eval/metrics.ts';
 import { renderReport, summarise } from '../eval/report.ts';
+import { newRunId } from '../workflow/paths.ts';
 import { startRun } from '../workflow/runs.ts';
 import { traceOptions } from '../workflow/tracing.ts';
 import { EXIT, loadCliConfig, openRuntime, preflight, runCli } from './common.ts';
@@ -63,7 +64,7 @@ await runCli(async () => {
     if (kind === 'full') {
       runId = (await startRun(rt, idea.idea, options)).runId;
     } else {
-      const run = await rt.scriptWorkflow.createRun();
+      const run = await rt.scriptWorkflow.createRun({ runId: newRunId() });
       runId = run.runId;
       await run.start({
         inputData: { idea: idea.idea, settings: runSettingsFrom(config, options, mode) },

@@ -149,7 +149,9 @@ Each model is one spec in `src/providers/<tts|stt|video>/`: its fal endpoint, in
 `--mock` swaps the fal transport for an offline fake that runs each model's mock: the real mappers still run. Mock jobs are recorded as `mock:<model>`, so they never mix with paid jobs. A mock TTS take is a tone with a sidecar file holding the words it "speaks", and a mock clip has a sidecar too (empty unless a test fills it); a fake upload copies the sidecar along. The mock STT "hears" any of them by reading the sidecar from the audio URL, so the STT request still carries only the URL.
 
 ## Run folder
-`runs/<runId>/` holds the run's media files and saved reports:
+`runs/<runId>/` holds the run's media files and saved reports. A run ID is `<UTC start time>_<8 hex>`, e.g. `2026-11-30T20-19-05-412Z_6c72a620`, so sorting the folders by name puts the latest run last.
+
+The folder's files:
 
 | Path | Holds |
 | --- | --- |

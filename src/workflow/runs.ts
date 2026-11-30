@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { type RunOptions, runSettingsFrom } from '../config/config.ts';
 import { errorMessage, InputError } from '../core/errors.ts';
 import { sleep } from '../core/time.ts';
+import { newRunId } from './paths.ts';
 import type { Runtime } from './runtime.ts';
 import {
   type ReviewResume,
@@ -102,7 +103,7 @@ async function failedOutcome(
 
 export async function startRun(rt: Runtime, idea: string, options: RunOptions): Promise<RunOutcome> {
   const settings = runSettingsFrom(rt.config, options, rt.providers.mode);
-  const run = await rt.workflow.createRun();
+  const run = await rt.workflow.createRun({ runId: newRunId() });
   rt.logger.info('run started', { runId: run.runId, mode: rt.providers.mode });
   const result = (await run.start({
     inputData: { idea, settings },
