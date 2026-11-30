@@ -4,7 +4,7 @@ import type { LlmProvider, LlmRequest, LlmResult } from '../types.ts';
 import { type LlmSettings, providerOf, providerOptionsFor } from './options.ts';
 
 /**
- * A refused key or an unreachable API is not an answer from the model, so it must not use up a
+ * A refused key, an empty account or an unreachable API is not an answer from the model, so it must not use up a
  * script attempt. Everything else (a schema failure, a refusal, a timeout) stays a failed attempt.
  */
 export function classifyLlmError(error: unknown, model: string): unknown {
@@ -14,6 +14,10 @@ export function classifyLlmError(error: unknown, model: string): unknown {
     return new ConfigError(
       `LLM ${model}: HTTP ${e.statusCode}: ${e.message}. Check that LLM_API_KEY is a key of ${providerOf(model)}.`,
     );
+  }
+  // Anthropic answers 400 when the account has no credit, so only the message tells it apart.
+  if (e.statusCode === 400 && /credit balance is too low/i.test(e.message ?? '')) {
+    return new ConfigError(`LLM ${model}: HTTP 400: ${e.message} Add credit to the account of LLM_API_KEY.`);
   }
   if (e.isRetryable) return new TransientError(`LLM ${model}: ${e.statusCode ?? 'network'}: ${e.message}`);
   return error;

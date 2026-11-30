@@ -35,6 +35,20 @@ describe('Mastra LLM errors (D4)', () => {
     vi.stubGlobal('fetch', async () => reply(529));
     await expect(call()).rejects.toBeInstanceOf(TransientError);
   }, 60_000);
+  it('no credit left is a config error, although Anthropic answers 400', async () => {
+    // The body of a real reply.
+    const body =
+      '{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}';
+    const fetchMock = vi.fn(
+      async () => new Response(body, { status: 400, headers: { 'content-type': 'application/json' } }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const error = await call().catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ConfigError);
+    expect((error as Error).message).toMatch(/add credit/i);
+    expect((error as Error).message).not.toContain('is a key of');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
   it('a rejected request stays a failed attempt', async () => {
     vi.stubGlobal('fetch', async () => reply(400));
     const error = await call().catch((e: unknown) => e);
