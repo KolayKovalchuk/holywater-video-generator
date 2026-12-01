@@ -1,0 +1,1057 @@
+
+❯ i decided make manifest.json for each run with whole pipeline flow inside so
+  i can see it very easy.
+  dont make it yet
+  tell me if there better option for this purpose?
+
+⏺ I'll check what a run already stores, so the recommendation fits what's there.
+
+  Searched for 2 patterns, ran 4 shell commands · 1 failed (ctrl+o to expand)
+
+⏺ Yes, there is a better option: a read-only pnpm report <runId> command that
+  prints the whole flow from the database as Markdown. It's as easy to read as a
+  manifest, and it stores no second copy of the run's state.
+
+  Run 6c72a620…  done · STT-verified                  (sample layout)
+
+  1 parse_line    line: "…"   masked idea: … [LINE] …
+  2 script        try 1 rejected: … → try 2 ok        LLM, 4.1 s
+  3 tts           take 1 → audio/take-1.mp3           3.8 s
+  4 verify_audio  take 1 mismatch: [a->b]             2.9 s
+    tts           take 2 → audio/take-2.mp3
+    verify_audio  take 2 pass
+  5 plan_shots    1 shot, 8.0 s
+  6 video         shot 1 try 1 → shots/…mp4           23.3 s
+  7 qc_video      ok     verify_clip_audio: no words → sound used
+  8 assemble      subtitles on, final.mp4
+  9 qc_final      [ok] duration  [ok] 9:16  …
+
+  ┌───────────────┬────────────────────────┬───────────────┬───────────────┐
+  │               │     manifest.json      │  pnpm report  │ pnpm studio   │
+  │               │                        │               │ (exists now)  │
+  ├───────────────┼────────────────────────┼───────────────┼───────────────┤
+  │ Failed,       │ Can be stale or        │ Shows the     │ A killed run  │
+  │ killed or     │ missing, unless it's   │ current       │ loses its     │
+  │ suspended run │ written after every    │ stored state  │ last spans    │
+  │               │ step                   │               │               │
+  ├───────────────┼────────────────────────┼───────────────┼───────────────┤
+  │               │                        │               │ A new trace   │
+  │ Retries and   │ Must be merged into    │ All attempts  │ for each      │
+  │ resumes       │ the file               │ in one view   │ restart or    │
+  │               │                        │               │ retry         │
+  ├───────────────┼────────────────────────┼───────────────┼───────────────┤
+  │ Two shots in  │ Two writers on one     │ Read-only     │ Fine          │
+  │ parallel      │ file                   │               │               │
+  ├───────────────┼────────────────────────┼───────────────┼───────────────┤
+  │ Easy to read  │ Long nested JSON       │ One screen    │ Many clicks,  │
+  │               │                        │               │ full detail   │
+  ├───────────────┼────────────────────────┼───────────────┼───────────────┤
+  │ Available     │                        │               │               │
+  │ without a     │ Yes                    │ No            │ No            │
+  │ command       │                        │               │               │
+  ├───────────────┼────────────────────────┼───────────────┼───────────────┤
+  │               │ Writes inside the      │ One CLI file, │               │
+  │ New work      │ pipeline               │  no pipeline  │ None          │
+  │               │                        │ changes       │               │
+  └───────────────┴────────────────────────┴───────────────┴───────────────┘
+
+  Why not the manifest:
+  - It adds no information: nearly everything it would hold is already stored.
+    generation_jobs has every attempt with its input, output, error and latency,
+    and verify_decisions has every verdict. The snapshot has the stage outputs,
+    including all takes and shot failures.
+  - You already rejected it: AI log (docs/ai-log.md) entry 3 covers this exact
+    file, and CLAUDE.md bans it. architecture.md (docs/architecture.md) names
+    pnpm report <runId> as the later option.
+
+  What the manifest does better: it's already in the run folder, with no command
+  to run. With the report, you can save a file when you want one:
+
+  pnpm -s report <runId> > report.md
+
+  This also suits the reviewers: runs/ is gitignored, so they wouldn't get a
+  manifest from it, but you can commit a saved report next to the final videos.
+
+  Limits of the report:
+  - It can't use traces (ADR 0017 (docs/adr/0017-local-traces-with-mastra.md)),
+    so LLM tokens stay in Studio.
+  - A few intermediate values that a later loop pass overwrites in the snapshot
+    won't appear.
+
+  It needs no new dependency, database column or ADR: just the command, a test,
+  and updates to architecture.md, the README and the command list in CLAUDE.md.
+  Shall I build it?
+
+❯ yes, build pnpm report
+
+⏺ I'll read the doc rules, the state-reading code and the existing tests first.
+
+  Listed 2 directories, ran 7 shell commands (ctrl+o to expand)
+
+⏺ I'll build the report as a read-only module with a thin CLI, adding only one
+  exported helper to the pipeline. First I'm checking what a failed two-shot run
+  leaves in the snapshot, using mocks. · summary
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Failed and unfinished runs store shot steps without an index in their key, so
+  I'm matching results by the shotIndex in the stored value instead; I'm writing
+  that test first. · summary
+
+⏺ Bash(cat > test/run-report.test.ts <<'E'
+      import { readdir, stat } from 'node:fs/promises';…)
+  ⎿  Updated package.json +1
+      16      "eval": "node --disable-warning=ExperimentalWarning src/cli
+          /eval.ts",
+      17      "eval:compare": "node --disable-warning=ExperimentalWarning
+           src/cli/eval-compare.ts",
+      18      "acceptance:stt": "node --disable-warning=ExperimentalWarni
+          ng src/cli/stt-acceptance.ts",
+      19 +    "report": "node --disable-warning=ExperimentalWarning src/c
+         +li/report.ts",                                                 
+      20      "studio": "node --disable-warning=ExperimentalWarning src/c
+          li/studio.ts",
+      21      "typecheck": "tsc --noEmit -p .",
+      22      "lint": "biome check .",
+  ⎿  Created src/cli/report.ts +31
+       1 +import { parseArgs } from 'node:util';                         
+       2 +import { InputError } from '../core/errors.ts';                
+       3 +import { runReport } from '../report/run-report.ts';           
+       4 +import { EXIT, loadCliConfig, openRuntime, runCli } from './com
+         +mon.ts';                                                       
+       5 +                                                               
+       6 +const USAGE = `Usage: pnpm report <runId>                      
+       7 +                                                               
+       8 +Prints the whole flow of one run as Markdown, from the database
+         +: every stage, every attempt and                               
+       9 +every verdict. It changes nothing and needs no keys. To save it
+         +:                                                              
+      10 +  pnpm -s report <runId> > report.md`;                         
+      11 +                                                               
+      12 +await runCli(async () => {                                     
+      13 +  const { values, positionals } = parseArgs({                  
+      14 +    allowPositionals: true,                                    
+      15 +    options: { help: { type: 'boolean', short: 'h', default: fa
+         +lse } },                                                       
+      16 +  });                                                          
+      17 +  if (values.help) {                                           
+      18 +    process.stdout.write(`${USAGE}\n`);                        
+      19 +    return EXIT.done;                                          
+      20 +  }                                                            
+      21 +  const runId = positionals[0];                                
+      22 +  if (!runId) throw new InputError(`No run ID given.\n\n${USAGE
+         +}`);                                                           
+      23 +  // Mock mode: nothing is generated here, so a real run needs 
+         +no keys to be read.                                            
+      24 +  const rt = await openRuntime(loadCliConfig(), 'mock');       
+      25 +  const report = await runReport(rt, runId);                   
+      26 +  // Wait for the write: runCli ends with process.exit, which w
+         +ould cut off a piped report.                                   
+      27 +  await new Promise<void>((resolve, reject) => {               
+      28 +    process.stdout.write(report, (error) => (error ? reject(err
+         +or) : resolve()));                                             
+      29 +  });                                                          
+      30 +  return EXIT.done;                                            
+      31 +});                                                            
+  ⎿  Created src/report/run-report.ts +306
+        1 +import { existsSync } from 'node:fs';                         
+        2 +import path from 'node:path';                                 
+        3 +import { z } from 'zod';                                      
+        4 +import { RunSettingsSchema } from '../config/config.ts';      
+        5 +import type { DecisionRow } from '../db/decisions.ts';        
+        6 +import type { JobRow } from '../db/jobs.ts';                  
+        7 +import { runPaths } from '../workflow/paths.ts';              
+        8 +import { peekRun } from '../workflow/runs.ts';                
+        9 +import type { Runtime } from '../workflow/runtime.ts';        
+       10 +import {                                                      
+       11 +  AssembledSchema,                                            
+       12 +  ParsedSchema,                                               
+       13 +  RunOutputSchema,                                            
+       14 +  ScriptLoopSchema,                                           
+       15 +  ScriptSchema,                                               
+       16 +  ShotStateSchema,                                            
+       17 +  TimelineSchema,                                             
+       18 +} from '../workflow/schemas.ts';                              
+       19 +import { feedbackIn } from '../workflow/steps/script.ts';     
+       20 +                                                              
+       21 +/**                                                           
+       22 + * The whole flow of one run as Markdown, for `pnpm report`. I
+          +t reads generation_jobs,                                      
+       23 + * verify_decisions and the Mastra snapshot, never the traces 
+          +(ADR 0017), and writes nothing.                               
+       24 + * A value that is not stored is left out, never worked out fr
+          +om something else.                                            
+       25 + */                                                           
+       26 +                                                              
+       27 +type Step = { status?: string; output?: unknown };            
+       28 +                                                              
+       29 +/** Only the fields shown, so a snapshot of an older version c
+          +an still be read. */                                          
+       30 +const StoredShotSchema = ShotStateSchema.pick({               
+       31 +  shotIndex: true,                                            
+       32 +  attempt: true,                                              
+       33 +  ok: true,                                                   
+       34 +  failures: true,                                             
+       35 +  info: true,                                                 
+       36 +}).extend({ useSound: z.boolean().optional() });              
+       37 +type StoredShot = z.infer<typeof StoredShotSchema>;           
+       38 +                                                              
+       39 +const StoredDiffSchema = z.object({ edits: z.number(), text: z
+          +.string() });                                                 
+       40 +const SttOutputSchema = z.object({ transcript: z.string() }); 
+     … +266 lines (ctrl+o to expand)
+  ⎿  Updated src/workflow/steps/script.ts +7
+      49    return parts.join('\n\n');
+      50  }
+      51 
+      52 +/** The reason the previous attempt was rejected, as `buildScri
+         +ptPrompt` wrote it (for `pnpm report`). */                     
+      53 +export function feedbackIn(prompt: string): string | null {    
+      54 +  return (                                                     
+      55 +    /\nYour previous answer was rejected: ([\s\S]*)\nFix this a
+         +nd answer again\.$/.exec(prompt)?.[1] ?? null                  
+      56 +  );                                                           
+      57 +}                                                              
+      58 +                                                               
+      59  /** The idea as the LLM sees it: masked when it has quotes, els
+          e whole (ADR 0014). */
+      60  export function ideaForLlm(parsed: Parsed): string {
+      61    return parsed.quoted ? parsed.maskedIdea : parsed.line;
+  ⎿  Created test/run-report.test.ts +217
+        1 +import { readdir, stat } from 'node:fs/promises';             
+        2 +import path from 'node:path';                                 
+        3 +import { afterEach, beforeEach, describe, expect, it } from 'v
+          +itest';                                                       
+        4 +import { InputError } from '../src/core/errors.ts';           
+        5 +import { createMockLlm, mockScriptResponder } from '../src/pro
+          +viders/llm/mock-llm.ts';                                      
+        6 +import { runReport } from '../src/report/run-report.ts';      
+        7 +import { resumeRun, reviewRun, startRun } from '../src/workflo
+          +w/runs.ts';                                                   
+        8 +import type { Runtime } from '../src/workflow/runtime.ts';    
+        9 +import { cleanup, IDEA_QUOTED, mockRuntime, NO_REVIEW_OPTS, RE
+          +VIEW_OPTS, tempDir } from './helpers.ts';                     
+       10 +                                                              
+       11 +const VIDEO = 'google/gemini-omni-flash/v1.2/text-to-video';  
+       12 +const STT = 'fal-ai/elevenlabs/speech-to-text/scribe-v2';     
+       13 +const LONG_IDEA = `A narrator says "${Array.from({ length: 45 
+          +}, (_, i) => ['the', 'cold', 'river', 'keeps', 'every', 'old',
+          + 'secret'][i % 7]).join(' ')}."`;                             
+       14 +                                                              
+       15 +describe('pnpm report', () => {                               
+       16 +  let dir: string;                                            
+       17 +  let rt: Runtime | undefined;                                
+       18 +  beforeEach(async () => {                                    
+       19 +    dir = await tempDir('hw-report-');                        
+       20 +  });                                                         
+       21 +  afterEach(async () => {                                     
+       22 +    await rt?.close();                                        
+       23 +    rt = undefined;                                           
+       24 +    await cleanup(dir);                                       
+       25 +  });                                                         
+       26 +                                                              
+       27 +  /** The lines of one section, up to the next heading. */    
+       28 +  const section = (report: string, title: string) => {        
+       29 +    const at = report.indexOf(`## ${title}`);                 
+       30 +    if (at < 0) throw new Error(`no section ${title} in:\n${re
+          +port}`);                                                      
+       31 +    const rest = report.slice(at + 3);                        
+       32 +    const end = rest.indexOf('\n## ');                        
+       33 +    return end < 0 ? rest : rest.slice(0, end);               
+       34 +  };                                                          
+       35 +                                                              
+       36 +  it('a done run: every stage, in pipeline order', async () =>
+          + {                                                            
+       37 +    rt = await mockRuntime(dir);                              
+       38 +    const out = await startRun(rt, IDEA_QUOTED, REVIEW_OPTS); 
+       39 +    const report = await runReport(rt, out.runId);            
+       40 +    const titles = [...report.matchAll(/^## (.+)$/gm)].map((m)
+          + => m[1]);                                                    
+     … +177 lines (ctrl+o to expand)
+
+⏺ One test failed, and it may be Mastra serving the run from memory rather than
+  my edited row, so I'm reopening the runtime as a fresh process would. I'm also
+  correcting one test title that overstated its setup. · summary
+
+⏺ Bash(python3 - <<'E'
+      p='test/run-report.test.ts'; s=open(p).read()…)
+  ⎿  Updated test/run-report.test.ts +3 -1
+      130      expect([...s.matchAll(/take (\d):/g)].map((m) => m[1])).to
+           Equal(['1', '2', '3']);
+      131    });
+      132 
+      133 -  it('each shot gets its own qc verdicts, also when the shot l
+          -oops ran at the same time', async () => {                     
+      133 +  it('each shot gets its own qc verdicts', async () => {      
+      134      rt = await mockRuntime(dir, {
+      135        env: { SHOT_CONCURRENCY: '1' },
+      136        faults: { wrongAspect: { [VIDEO]: [2] } },
+     ...
+      199        sql: `UPDATE mastra_workflow_snapshot SET snapshot = jso
+           nb(replace(json(snapshot), '"useSound":true', '"useSoundOld":t
+           rue')) WHERE run_id = ?`,
+      200        args: [out.runId],
+      201      });
+      202 +    await rt.close(); // a runtime that ran the workflow answe
+          +rs from memory                                                
+      203 +    rt = await mockRuntime(dir);                              
+      204      const s = section(await runReport(rt, out.runId), 'video, 
+           qc_video');
+      205      expect(s).not.toMatch(/sound used|sound left out/);
+      206      expect(s).toMatch(/qc_video: ok/);
+
+⏺ The real run from before verify_clip_audio existed reads fine. My memory guess
+  was wrong though, so I'll look at what that UPDATE really did.
+
+  Ran 1 shell command · 1 failed (ctrl+o to expand)
+
+⏺ The edit is in, but the shot steps live in their own snapshot row, which
+  getWorkflowRunById merges back in, so the test's filter was too narrow and the
+  report code was fine. I'll drop the filter and add checks for retries and
+  killed runs. · summary
+
+⏺ Bash(cat test/crash-resume.test.ts | head -90; ls test/fixtures; python3 -
+      <<'E'
+      import re…)
+  ⎿  Updated test/run-report.test.ts +20 -6
+      159      expect(section(report, 'assemble')).toMatch(/not reached/i
+           );
+      160    });
+      161 
+      162 +  it('after a retry of the shots, each attempt keeps its own v
+          +erdict', async () => {                                        
+      163 +    rt = await mockRuntime(dir, {                             
+      164 +      env: { SHOT_CONCURRENCY: '1' },                         
+      165 +      faults: { wrongAspect: { [VIDEO]: [2, 3, 4] } },        
+      166 +    });                                                       
+      167 +    const out = await startRun(rt, LONG_IDEA, NO_REVIEW_OPTS);
+      168 +    await resumeRun(rt, out.runId, { retry: true });          
+      169 +    const report = await runReport(rt, out.runId);            
+      170 +    expect(report).toMatch(/Status: \*\*done\*\*/);           
+      171 +    const [one, two] = section(report, 'video, qc_video').spli
+          +t('- shot 2 try 1');                                          
+      172 +    expect(one).toMatch(/shot 1 try 1[\s\S]*qc_video: ok/);   
+      173 +    expect(one).not.toContain('not 9:16');                    
+      174 +    expect(two!.match(/qc_video: failed: not 9:16/g)).toHaveLe
+          +ngth(3);                                                      
+      175 +    expect(two).toMatch(/shot 2 try 4[\s\S]*qc_video: ok/);   
+      176 +  });                                                         
+      177 +                                                              
+      178    it('a failed paid job shows its status and error', async ()
+           => {
+      179      rt = await mockRuntime(dir, { faults: { failJobs: { [VIDEO
+           ]: [1] } } });
+      180      const out = await startRun(rt, IDEA_QUOTED, REVIEW_OPTS);
+     ...
+      211    it('an older snapshot without a newer field is reported, not
+            crashed on or guessed', async () => {
+      212      rt = await mockRuntime(dir);
+      213      const out = await startRun(rt, IDEA_QUOTED, REVIEW_OPTS);
+      198 -    await rt.db.execute({                                     
+      199 -      sql: `UPDATE mastra_workflow_snapshot SET snapshot = jso
+          -nb(replace(json(snapshot), '"useSound":true', '"useSoundOld":t
+          -rue')) WHERE run_id = ?`,                                     
+      200 -      args: [out.runId],                                      
+      201 -    });                                                       
+      202 -    await rt.close(); // a runtime that ran the workflow answe
+          -rs from memory                                                
+      203 -    rt = await mockRuntime(dir);                              
+      214 +    // The shot's steps are in a snapshot row of their own, un
+          +der another run ID: change every row.                         
+      215 +    await rt.db.execute(                                      
+      216 +      `UPDATE mastra_workflow_snapshot SET snapshot = jsonb(re
+          +place(json(snapshot), '"useSound":true', '"useSoundOld":true')
+          +)`,                                                           
+      217 +    );                                                        
+      218      const s = section(await runReport(rt, out.runId), 'video, 
+           qc_video');
+      219      expect(s).not.toMatch(/sound used|sound left out/);
+      220      expect(s).toMatch(/qc_video: ok/);
+
+⏺ All pass. Now three checks the suite doesn't cover: a real killed process,
+  whether reading a run disturbs its resume, and whether the tests catch
+  deliberate breakage in the report.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ The killed-run script failed because zsh doesn't split $N, so it proved
+  nothing, and a failed job could still get a later attempt's "qc ok" unnoticed.
+  I'm adding that assertion and rerunning the kill check in bash. · summary
+
+⏺ Bash(python3 - <<'E'
+      p='test/run-report.test.ts'; s=open(p).read()…)
+  ⎿  Updated test/run-report.test.ts +7 -4
+      175      expect(two).toMatch(/shot 2 try 4[\s\S]*qc_video: ok/);
+      176    });
+      177 
+      178 -  it('a failed paid job shows its status and error', async () 
+          -=> {                                                          
+      178 +  it('a failed paid job shows its status and error, and no ver
+          +dict of a later attempt', async () => {                       
+      179      rt = await mockRuntime(dir, { faults: { failJobs: { [VIDEO
+           ]: [1] } } });
+      180      const out = await startRun(rt, IDEA_QUOTED, REVIEW_OPTS);
+      181 -    expect(section(await runReport(rt, out.runId), 'video, qc_
+          -video')).toMatch(                                             
+      182 -      /shot 1 try 1: failed.*injected/,                       
+      183 -    );                                                        
+      181 +    const s = section(await runReport(rt, out.runId), 'video, 
+          +qc_video');                                                   
+      182 +    const [one, two] = s.split('- shot 1 try 2');             
+      183 +    expect(one).toMatch(/shot 1 try 1: failed.*injected/);    
+      184 +    expect(one).not.toContain('qc_video: ok');                
+      185 +    expect(one).not.toContain('  - verify_clip_audio');       
+      186 +    expect(two).toContain('qc_video: ok');                    
+      187    });
+      188 
+      189    it("says why a clip's sound is left out", async () => {
+  ⎿  (timeout 3m)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Everything checks out: the report handles both live and killed runs, and the
+  resume created no duplicate jobs. One gap remains: jobs finished by a resume
+  show no latency, which the report should note before I move on to the docs.
+  · summary
+
+⏺ Bash(python3 - <<'E'
+      def sub(p, a, b):…)
+  ⎿  Updated .claude/skills/inspect-run/SKILL.md +3 -10
+       7 
+       8  State lives in `runs/mastra.db` (or `$DB_URL`): Mastra snapshot
+          s, `generation_jobs`, `verify_decisions`. Media lives in `runs/
+          <runId>/`. Nothing else is a source of truth.
+       9 
+      10 -## Quick look (no sqlite3 needed)                              
+      10 +## Quick look                                                  
+      11 
+      12  ```sh
+      13 -node --disable-warning=ExperimentalWarning -e '                
+      14 -import("@libsql/client").then(async ({ createClient }) => {    
+      15 -  const db = createClient({ url: "file:runs/mastra.db" });     
+      16 -  const id = process.argv[1];                                  
+      17 -  const jobs = await db.execute({ sql: "SELECT stage, shot_inde
+         -x, attempt, model, status, request_id, latency_ms, error FROM g
+         -eneration_jobs WHERE run_id = ? ORDER BY created_at", args: [id
+         -] });                                                          
+      18 -  console.table(jobs.rows);                                    
+      19 -  const d = await db.execute({ sql: "SELECT take_attempt, decid
+         -ed_by, decision, note, diff_json FROM verify_decisions WHERE ru
+         -n_id = ? ORDER BY id", args: [id] });                          
+      20 -  console.table(d.rows);                                       
+      21 -})' <runId>                                                    
+      13 +pnpm report <runId>                                            
+      14  ```
+      15 +Every stage, attempt and verdict, plus the command that brings 
+         +the run back. It is read-only, so it is safe on a run that is s
+         +till going. It leaves out the request inputs and idempotency ke
+         +ys: read those from `generation_jobs`.                         
+      16 
+      17  Paid calls so far, per model (what they cost is only in the pro
+          vider dashboards):
+      18  ```sh
+  ⎿  Updated CLAUDE.md +1
+      124  - `pnpm generate "<idea>"` — one run, from idea to video file.
+            `--no-review` fails at the verify cap instead of suspending.
+           `--no-subtitles` turns off burn-in. `--resolution 1080p` for f
+           inal videos. `--mock` runs offline with every model mocked. `-
+           -reuse-generations` (dev only) reuses finished paid jobs from
+           earlier runs.
+      125  - `pnpm review <runId>` — shows the word diff and the take's p
+           ath, then resumes with `approve`, `regenerate` or `fail` and a
+           n optional note.
+      126  - `pnpm resume <runId>` — restarts an interrupted run, or re-r
+           uns a failed one from the failed step. `--retry` gives a loop
+           that used up its tries a new set, and resubmits an `unconfirme
+           d` job. It waits up to ~15 s for the run lease to expire, and
+           explains why.
+      127 +- `pnpm report <runId>` — prints one run's whole flow as Markd
+          +own from the database. Read-only, and works for a run in any s
+          +tate.                                                         
+      128  - `pnpm eval` — runs the eval set (6–8 ideas) unattended.
+      129  - `pnpm smoke` — offline check: FFmpeg runs and has the `subti
+           tles` filter, makes test media, runs `assemble` and `qc_final`
+           , burns a test subtitle and checks the mix. CI runs it with no
+            FFmpeg setup step.
+      130  - `pnpm eval:compare <a.md> <b.md>` — compares two eval report
+           s, recomputed from the database.
+  ⎿  Updated README.md +1
+      63  | --- | --- |
+      64  | `pnpm review <runId>` | shows the word diff and the take's pa
+          th, then resumes with `approve`, `regenerate` or `fail` (asks,
+          or `--decision … --note …`) |
+      65  | `pnpm resume <runId>` | restarts an interrupted run (waits up
+           to ~15 s for the killed process's lease to expire), or re-runs
+           a failed one from the failed step. `--retry` gives a loop that
+           used up its tries a new set, and submits a job again whose rep
+          ly was lost (it may be paid twice) |
+      66 +| `pnpm report <runId>` | prints the whole flow of one run as M
+         +arkdown: every stage, attempt and verdict. To save it: `pnpm -s
+         + report <runId> > report.md` |                                 
+      67  | `pnpm smoke` | offline check, also run in CI |
+      68  | `pnpm eval` | runs the eval set in [evals/ideas.json](evals/i
+          deas.json) unattended and writes `evals/report-<label>.md` (`--
+          label`, `--only`, `--script-only`, `--mock`) |
+      69  | `pnpm eval:compare <a.md> <b.md>` | compares two eval reports
+          , recomputed from the database |
+  ⎿  Updated docs/architecture.md +3 -2
+      189    `submitting` means the row was written but the provider has
+           not confirmed the submit. A crash in that window is resubmitte
+           d on resume and may be paid twice ([cut corners](cut-corners.m
+           d)).
+      190  - `verify_decisions` table: same file. One row per verdict on
+           a take: `run_id`, `take_attempt`, `decided_by` (`stt` or `huma
+           n`), `decision` (`pass`, `mismatch`, `approve`, `regenerate` o
+           r `fail`), `diff_json`, `note`, `created_at`. The eval report
+           reads the STT false-failure rate from it ([ADR 0009](adr/0009-
+           human-review-after-verify-cap.md)).
+      191  - Idempotency keys include the run ID, so every run and every
+           eval pays for its own generations. `pnpm generate --reuse-gene
+           rations` (dev only) first looks for a finished job with the sa
+           me content key from any earlier run and records it as a new ro
+           w with `reused_from` set.
+      192 -- Run summary: none is written to disk. A `pnpm report <runId>
+          -` command that prints one from the database can be added later
+          - if needed. The eval report lists only run IDs and recomputes 
+          -its numbers from these tables.                                
+      192 +- Run summary: none is written to disk. `pnpm report <runId>` 
+          +prints one from the database ([Observability](#observability))
+          +. The eval report lists only run IDs and recomputes its number
+          +s from these tables.                                          
+      193 
+      194  ## Error policy
+      195 
+     ...
+      223  - Other points: none in the PoC. The production design would a
+           dd approval of the script before video generation and review o
+           f shots that failed `qc_video` at their cap ([cut corners](cut
+           -corners.md)).
+      224 
+      225  ## CLI
+      226 -Commands and flags: [README](../README.md). Exit codes:       
+      226 +Commands and flags: [README](../README.md). `pnpm report` exit
+          +s 0 for any run it can read, whatever that run's state. Exit c
+          +odes of the others:                                           
+      227 
+      228  | Code | Meaning |
+      229  | --- | --- |
+     ...
+      235  ## Observability
+      236  - `generation_jobs`: status and latency of every paid attempt;
+            `verify_decisions`: every verdict. Cost is not recorded.
+      237  - Traces: one span per step and pass, one per paid call, and t
+           he LLM's own spans, in `mastra_ai_spans` in the same file. `pn
+           pm studio` shows them. They are for viewing only: what is reco
+           rded and why is in [ADR 0017](adr/0017-local-traces-with-mastr
+           a.md). Code: [`src/workflow/tracing.ts`](../src/workflow/traci
+           ng.ts), [`src/generation/call-span.ts`](../src/generation/call
+           -span.ts). A result taken from its row (a resume, `--reuse-gen
+           erations`) makes no call and has no span.
+      238 +- `pnpm report <runId>`: one run as Markdown on stdout, with e
+          +very stage, attempt and verdict in pipeline order. It reads `g
+          +eneration_jobs`, `verify_decisions` and the snapshot, never th
+          +e traces, makes no paid call and needs no keys. A value that i
+          +s not stored is left out. In a failed 2-shot run, the snapshot
+          + may keep the `qc_video` result of one shot only. Code: [`src/
+          +report/run-report.ts`](../src/report/run-report.ts).          
+      239  - Logs: one line per event on stderr (`LOG_LEVEL`, default `in
+           fo`), e.g. `video shot 1 try 1: submitted request_id=…`. Mastr
+           a's own logger is silent unless `MASTRA_LOG_LEVEL` is set.
+      240  - `pnpm eval` writes the report described in [`evals/`](../eva
+           ls/).
+      241  - No metrics dashboards and no alerts ([cut corners](cut-corne
+           rs.md)).
+  ⎿  Updated docs/tasks/06-cli.md +1 -1
+      26  ```
+      27 
+      28  ## Out of scope
+      29 -A web UI. A `report` command.                                  
+      29 +A web UI.                                                      
+  ⎿  … +1 file changed
+     src/report/run-report.ts
+  ⎿  (timeout 10m)
+
+⏺ pnpm report <runId> works. It prints a run's whole flow as Markdown: every
+  stage, attempt and verdict in pipeline order, plus the command that brings the
+  run back if it stopped. pnpm check passes (285 tests, 15 of them new, and
+  smoke). Nothing was paid, and nothing is committed yet.
+
+  Try it on your real run:
+
+  corepack pnpm report 6c72a620-be5d-4be8-aaee-c000a5e6d3d5
+
+  - Status: **done**, 8.00 s, 1080x1920, 1 shot, STT-verified, subtitles burned
+  in
+  ## script
+  - try 1: failed, 0.6 s, Your credit balance is too low …
+  - try 2: done, 4.0 s, accepted
+  ## tts and verify_audio
+  - take 1: done, 3.8 s, `audio/take-1.mp3`
+    - verify_audio: done, 2.9 s, heard: `The light stays on tonight`
+    - stt: pass
+
+  What changed
+  - Code: the report is in run-report.ts (src/report/run-report.ts), with a thin
+    command in report.ts (src/cli/report.ts). The only pipeline file touched is
+    script.ts (src/workflow/steps/script.ts), which got a small read-only
+    helper.
+  - Docs: I updated architecture.md, the README, CLAUDE.md and the inspect-run
+    skill. I also removed "A report command" from the out-of-scope line in
+    06-cli.md (docs/tasks/06-cli.md), since you've now decided to have one.
+
+  What I checked
+  - Run states: it works on done, failed, suspended, running and killed runs.
+    After I ran it on a live run and then killed that run, the resume made no
+    duplicate job.
+  - Your older real run: it was made before verify_clip_audio existed. The
+    report leaves that line out instead of guessing.
+  - The tests: I broke the report on purpose in six ways. The tests caught five,
+    so I added an assertion for the sixth.
+
+  Limits
+  - If a 2-shot run fails, Mastra may keep the qc_video result of only one shot,
+    so the other shot's result can be missing.
+  - It can't read pnpm eval --script-only runs. They belong to a different
+    workflow, so it answers "No run with ID".
+  - It can't tell a running run from a killed one, because the database doesn't
+    record that. It says "running or interrupted".
+  - It exits 0 for any run it can read, even a failed one.
+  - Saved reports have no absolute paths if runs/ is inside the repo. Check
+    error text before sharing one, because it's printed almost as is.
+
+  Do you want me to commit it on feat/pipeline-build?
+
+❯ <ide_opened_file>The user opened the file /Users/mykolakovalchuk/Documents/te
+  st_tasks/holywater/app_folder/docs/architecture.md in the IDE. This may or
+  may not be related to the current task.</ide_opened_file>
+
+❯ will report generate by default after each run?
+
+⏺ No. It's only made when you run pnpm report <runId>, and it goes to the
+  terminal. No file is written unless you redirect it.
+
+  There are two ways to make it more automatic:
+
+  1. Print the command after each run (my recommendation). generate, resume and
+     review already end with a summary, so they'd get one more line:
+  report:    pnpm report 6c72a620-…
+     It's a small change, stores nothing and breaks no rule.
+  2. Write runs/<runId>/report.md at the end of each command. You could just
+     open the file, but there are three drawbacks:
+     - A killed run gets no file, or keeps an old one, because the process dies
+       before writing it. pnpm report would still work there.
+     - It's the stored summary file that CLAUDE.md bans ("don't add a second
+       copy, such as a manifest.json or a run summary file"), and
+       architecture.md (docs/architecture.md) says none is written to disk. Both
+       would need to change first.
+     - If writing the report fails, that must not fail a paid run, so it needs
+       its own error handling and test.
+
+  If you do want a file in every run folder, option 2 is workable as long as no
+  code ever reads it and it's always rebuilt from the database. I'd then change
+  the rule to allow exactly that.
+
+  Which one do you want: 1, 2, or leave it as it is?
+
+❯ if generation was runs a few times will it be in report.md?
+
+⏺ It depends on what ran a few times:
+
+  ┌─────────────────────────────────┬───────────────────────────────────────┐
+  │          What happened          │            In the report?             │
+  ├─────────────────────────────────┼───────────────────────────────────────┤
+  │ Several tries in one run        │ Yes, every try is listed with its     │
+  │ (script rejected, new voiceover │ status. Verdicts too, where they are  │
+  │  take, shot regenerated)        │ stored.                               │
+  ├─────────────────────────────────┼───────────────────────────────────────┤
+  │ pnpm resume, resume --retry or  │ Yes. The run ID stays the same, so    │
+  │ pnpm review on that run         │ old and new tries are in one report,  │
+  │                                 │ along with the human decisions.       │
+  ├─────────────────────────────────┼───────────────────────────────────────┤
+  │ pnpm generate again, even with  │ No. Each generate is a new run with   │
+  │ the same idea                   │ its own ID, folder and report, and a  │
+  │                                 │ report covers one run only.           │
+  └─────────────────────────────────┴───────────────────────────────────────┘
+
+  Some repeats inside one run don't get a line of their own:
+  - A submit that never became a job (wrong key, no connection): the resume
+    sends the same try again in the same database row, so you see only its final
+    state.
+  - Automatic network retries inside one paid call: they count as one try.
+  - The resumes themselves: you see the tries they made, but not how many times
+    you resumed or when.
+
+  With --reuse-generations, a reused result says "reused from an earlier run",
+  but not which run.
+
+  If we choose option 2, report.md would be rebuilt from the database after each
+  generate, resume or review on that run. It would replace the old file, but
+  nothing would be lost, because the new one has the earlier tries too.
+
+  Did you mean several generate runs of the same idea? One report doesn't cover
+  that. A list of all runs (ID, date, idea, status) would be a separate small
+  command, and I'd only add it if you need it.
+
+❯ do option 2, write report.md after each run, but add timestamp of report
+  creation time to the name (report_timestamp.md) so it will be more easy to
+  understand if it is outdated from databse
+
+⏺ I'll keep it to what you picked: generate, resume and review each write a new
+  report_<timestamp>.md, and earlier ones stay. Checking the call sites and
+  every doc line that says otherwise.
+
+  Searched for 1 pattern, ran 2 shell commands (ctrl+o to expand)
+⏺ Implementing the fix now: the report name will include milliseconds and UTC,
+  captured just before the database read, so a fresh report can't look older
+  than its own "Last saved" line. I'm writing the tests first. · summary
+
+⏺ Bash(python3 - <<'E'
+      def sub(p, a, b):…)
+  ⎿  Updated .claude/skills/inspect-run/SKILL.md +2 -2
+       5 
+       6  # Inspect a run
+       7 
+       8 -State lives in `runs/mastra.db` (or `$DB_URL`): Mastra snapshot
+         -s, `generation_jobs`, `verify_decisions`. Media lives in `runs/
+         -<runId>/`. Nothing else is a source of truth.                  
+       8 +State lives in `runs/mastra.db` (or `$DB_URL`): Mastra snapshot
+         +s, `generation_jobs`, `verify_decisions`. Media and saved repor
+         +ts live in `runs/<runId>/`. Nothing else is a source of truth. 
+       9 
+      10  ## Quick look
+      11 
+      12  ```sh
+      13  pnpm report <runId>
+      14  ```
+      15 -Every stage, attempt and verdict, plus the command that brings 
+         -the run back. It is read-only, so it is safe on a run that is s
+         -till going. It leaves out the request inputs and idempotency ke
+         -ys: read those from `generation_jobs`.                         
+      15 +Every stage, attempt and verdict, plus the command that brings 
+         +the run back. The saved `report_<UTC time>.md` files in the run
+         + folder are older copies of it: don't decide from them. It is r
+         +ead-only, so it is safe on a run that is still going. It leaves
+         + out the request inputs and idempotency keys: read those from `
+         +generation_jobs`.                                              
+      16 
+      17  Paid calls so far, per model (what they cost is only in the pro
+          vider dashboards):
+      18  ```sh
+  ⎿  Updated CLAUDE.md +3 -3
+      79  - Paid calls go through one `generateOnce` wrapper (timeouts, b
+          ackoff, job-id persistence, idempotency key).
+      80 
+      81  State:
+      82 -- `generation_jobs`, in the same libSQL file as the Mastra snap
+         -shots, is the only store for job state and latency: one row per
+         - attempt, LLM calls included. It holds no prices or cost estima
+         -tes. Don't add a second copy, such as a `manifest.json` or a ru
+         -n summary file.                                                
+      82 +- `generation_jobs`, in the same libSQL file as the Mastra snap
+         +shots, is the only store for job state and latency: one row per
+         + attempt, LLM calls included. It holds no prices or cost estima
+         +tes. Don't add a second copy, such as a `manifest.json`. The on
+         +e exception is `runs/<runId>/report_<UTC time>.md`: a view for 
+         +people, always built from the database. No code reads it, and w
+         +riting it never fails a run.                                   
+      83  - Resume reads only `generation_jobs` and the Mastra snapshots.
+      84  - Traces are for viewing only. No code reads them, and tracing
+          never fails a run ([ADR 0017](docs/adr/0017-local-traces-with-m
+          astra.md)).
+      85  - Every paid call in a step passes the step's span to `generate
+          Once`. Commands open a runtime through `openRuntime`, so that `
+          runCli` saves the last spans.
+      86 -- Media files live in `runs/<runId>/`.                         
+      86 +- Media files and saved reports live in `runs/<runId>/`.       
+      87 
+      88  Workflow:
+      89  - Regenerate loops use `.dountil()`. A per-shot workflow throws
+           only after its own tries run out, because a throwing step fail
+          s a whole `.parallel()` block.
+     ...
+      124  - `pnpm generate "<idea>"` — one run, from idea to video file.
+            `--no-review` fails at the verify cap instead of suspending.
+           `--no-subtitles` turns off burn-in. `--resolution 1080p` for f
+           inal videos. `--mock` runs offline with every model mocked. `-
+           -reuse-generations` (dev only) reuses finished paid jobs from
+           earlier runs.
+      125  - `pnpm review <runId>` — shows the word diff and the take's p
+           ath, then resumes with `approve`, `regenerate` or `fail` and a
+           n optional note.
+      126  - `pnpm resume <runId>` — restarts an interrupted run, or re-r
+           uns a failed one from the failed step. `--retry` gives a loop
+           that used up its tries a new set, and resubmits an `unconfirme
+           d` job. It waits up to ~15 s for the run lease to expire, and
+           explains why.
+      127 -- `pnpm report <runId>` — prints one run's whole flow as Markd
+          -own from the database. Read-only, and works for a run in any s
+          -tate.                                                         
+      127 +- `pnpm report <runId>` — prints one run's whole flow as Markd
+          +own from the database. Read-only, and works for a run in any s
+          +tate. `generate`, `resume` and `review` save the same text as 
+          +`report_<UTC time>.md` when they end.                         
+      128  - `pnpm eval` — runs the eval set (6–8 ideas) unattended.
+      129  - `pnpm smoke` — offline check: FFmpeg runs and has the `subti
+           tles` filter, makes test media, runs `assemble` and `qc_final`
+           , burns a test subtitle and checks the mix. CI runs it with no
+            FFmpeg setup step.
+      130  - `pnpm eval:compare <a.md> <b.md>` — compares two eval report
+           s, recomputed from the database.
+  ⎿  Updated README.md +2 -2
+      63  | --- | --- |
+      64  | `pnpm review <runId>` | shows the word diff and the take's pa
+          th, then resumes with `approve`, `regenerate` or `fail` (asks,
+          or `--decision … --note …`) |
+      65  | `pnpm resume <runId>` | restarts an interrupted run (waits up
+           to ~15 s for the killed process's lease to expire), or re-runs
+           a failed one from the failed step. `--retry` gives a loop that
+           used up its tries a new set, and submits a job again whose rep
+          ly was lost (it may be paid twice) |
+      66 -| `pnpm report <runId>` | prints the whole flow of one run as M
+         -arkdown: every stage, attempt and verdict. To save it: `pnpm -s
+         - report <runId> > report.md` |                                 
+      66 +| `pnpm report <runId>` | prints the whole flow of one run as M
+         +arkdown: every stage, attempt and verdict. `generate`, `resume`
+         + and `review` save the same text to the run folder when they en
+         +d; this command shows the run as it is now |                   
+      67  | `pnpm smoke` | offline check, also run in CI |
+      68  | `pnpm eval` | runs the eval set in [evals/ideas.json](evals/i
+          deas.json) unattended and writes `evals/report-<label>.md` (`--
+          label`, `--only`, `--script-only`, `--mock`) |
+      69  | `pnpm eval:compare <a.md> <b.md>` | compares two eval reports
+          , recomputed from the database |
+     ...
+      75 
+      76  | Path | Holds |
+      77  | --- | --- |
+      78 -| `runs/<runId>/` | media: voiceover takes, shots, subtitles, `
+         -final.mp4` |                                                   
+      78 +| `runs/<runId>/` | media: voiceover takes, shots, subtitles, `
+         +final.mp4`; and `report_<UTC time>.md`, the run as it was at th
+         +at time |                                                      
+      79  | `runs/mastra.db` | workflow snapshots, `generation_jobs` (eve
+          ry paid attempt: status, latency), `verify_decisions` and trace
+          s |
+      80  | `src/workflow/` | the Mastra workflow and its steps |
+      81  | `src/providers/` | one spec per model: mapper, mock, fal Open
+          API schema |
+  ⎿  Updated docs/architecture.md +6 -5
+      33    fal -.-> video
+      34    fal -.-> verify_clip_audio
+      35    db[("runs/mastra.db: Mastra snapshots, generation_jobs, verif
+          y_decisions, traces")]
+      36 -  files[("runs/runId/: media files")]                          
+      36 +  files[("runs/runId/: media files, reports")]                 
+      37  ```
+      38 
+      39 -Every paid call (LLM, TTS, STT, video) goes through `generateOn
+         -ce` and writes a `generation_jobs` row. Every step's output is 
+         -in the Mastra snapshot. The run folder holds only media.       
+      39 +Every paid call (LLM, TTS, STT, video) goes through `generateOn
+         +ce` and writes a `generation_jobs` row. Every step's output is 
+         +in the Mastra snapshot. The run folder holds only media and sav
+         +ed reports.                                                    
+      40 
+      41  ## Orchestration
+      42  The pipeline is one Mastra workflow with one step per stage. Ea
+          ch step has typed (zod) input and output schemas. The workflow
+          is built in [`src/workflow/pipeline.ts`](../src/workflow/pipeli
+          ne.ts):
+     ...
+      149  `--mock` swaps the fal transport for an offline fake that runs
+            each model's mock: the real mappers still run. Mock jobs are
+           recorded as `mock:<model>`, so they never mix with paid jobs.
+           A mock TTS take is a tone with a sidecar file holding the word
+           s it "speaks", and a mock clip has a sidecar too (empty unless
+            a test fills it); the mock STT "hears" either by reading the
+           sidecar from the audio URL, so the STT request still carries o
+           nly the URL.
+      150 
+      151  ## Run folder
+      152 -`runs/<runId>/` holds the run's media files:                  
+      152 +`runs/<runId>/` holds the run's media files and saved reports:
+      153 
+      154  | Path | Holds |
+      155  | --- | --- |
+     ...
+      157  | `shots/shot-<k>-try-<n>.mp4` | every video attempt, as downl
+           oaded |
+      158  | `work/subtitles.ass` | the subtitle file for the burn-in |
+      159  | `final.mp4` | the result |
+      160 +| `report_<UTC time>.md` | one per `generate`, `resume` or `re
+          +view` that ended, e.g. `report_2026-11-30T15-43-07-130Z.md` ([
+          +Observability](#observability)) |                             
+      161 
+      162  Downloads go to a `.part` file first and are skipped when the
+           file is already there, so a resumed step does not download twi
+           ce. `runs/.mock-fal/` holds the fake fal queue of mock runs.
+      163 
+     ...
+      190    `submitting` means the row was written but the provider has
+           not confirmed the submit. A crash in that window is resubmitte
+           d on resume and may be paid twice ([cut corners](cut-corners.m
+           d)).
+      191  - `verify_decisions` table: same file. One row per verdict on
+           a take: `run_id`, `take_attempt`, `decided_by` (`stt` or `huma
+           n`), `decision` (`pass`, `mismatch`, `approve`, `regenerate` o
+           r `fail`), `diff_json`, `note`, `created_at`. The eval report
+           reads the STT false-failure rate from it ([ADR 0009](adr/0009-
+           human-review-after-verify-cap.md)).
+      192  - Idempotency keys include the run ID, so every run and every
+           eval pays for its own generations. `pnpm generate --reuse-gene
+           rations` (dev only) first looks for a finished job with the sa
+           me content key from any earlier run and records it as a new ro
+           w with `reused_from` set.
+      192 -- Run summary: none is written to disk. `pnpm report <runId>` 
+          -prints one from the database ([Observability](#observability))
+          -. The eval report lists only run IDs and recomputes its number
+          -s from these tables.                                          
+      193 +- Run summary: the saved reports in the run folder are copies 
+          +for people. The database stays the only source, and no code re
+          +ads a saved report. The eval report lists only run IDs and rec
+          +omputes its numbers from these tables.                        
+      194 
+      195  ## Error policy
+      196 
+     ...
+      236  ## Observability
+      237  - `generation_jobs`: status and latency of every paid attempt;
+            `verify_decisions`: every verdict. Cost is not recorded.
+      238  - Traces: one span per step and pass, one per paid call, and t
+           he LLM's own spans, in `mastra_ai_spans` in the same file. `pn
+           pm studio` shows them. They are for viewing only: what is reco
+           rded and why is in [ADR 0017](adr/0017-local-traces-with-mastr
+           a.md). Code: [`src/workflow/tracing.ts`](../src/workflow/traci
+           ng.ts), [`src/generation/call-span.ts`](../src/generation/call
+           -span.ts). A result taken from its row (a resume, `--reuse-gen
+           erations`) makes no call and has no span.
+      238 -- `pnpm report <runId>`: one run as Markdown on stdout, with e
+          -very stage, attempt and verdict in pipeline order. It reads `g
+          -eneration_jobs`, `verify_decisions` and the snapshot, never th
+          -e traces, makes no paid call and needs no keys. A value that i
+          -s not stored is left out. In a failed 2-shot run, the snapshot
+          - may keep the `qc_video` result of one shot only. Code: [`src/
+          -report/run-report.ts`](../src/report/run-report.ts).          
+      239 +- `pnpm report <runId>`: one run as Markdown on stdout, with e
+          +very stage, attempt and verdict in pipeline order. It reads `g
+          +eneration_jobs`, `verify_decisions` and the snapshot, never th
+          +e traces, makes no paid call and needs no keys. A value that i
+          +s not stored is left out. `generate`, `resume` and `review` sa
+          +ve the same text to the [run folder](#run-folder) when they en
+          +d. The time in the name is UTC and is taken just before the da
+          +tabase is read: the file is outdated if the run was saved late
+          +r than that. Earlier reports are kept. A killed command or `pn
+          +pm eval` saves none, and a report that can't be written is onl
+          +y a warning. In a failed 2-shot run, the snapshot may keep the
+          + `qc_video` result of one shot only. Code: [`src/report/run-re
+          +port.ts`](../src/report/run-report.ts).                       
+     … +3 lines (ctrl+o to expand)
+  ⎿  Updated docs/tasks/01-core-runner.md +1 -1
+       9  - Mastra API: only `node_modules/@mastra/core/dist/docs/`.
+      10 
+      11  ## Constraints
+      12 -- `generation_jobs` is the only store for job state and latency
+         -. No manifest or summary file.                                 
+      12 +- `generation_jobs` is the only store for job state and latency
+         +. No manifest. A saved report is a view for people that no code
+         + reads.                                                        
+      13  - A queued job's `request_id` is stored before polling; a job w
+          ith a `request_id` is polled, never resubmitted.
+      14  - Model IDs and settings are config. Run settings are frozen in
+          to the workflow input.
+      15  - FFmpeg runs as a child process, only through `src/media/`.
+  ⎿  … +9 files changed
+     src/cli/common.ts
+     src/cli/generate.ts
+     src/cli/report.ts
+     +6 more
+  ⎿  (timeout 4m)
+
+⏺ Tests pass, but Biome reports an error. I'll fix that, then run the real
+  commands end to end: generate → suspend → review, and a kill → resume.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ The real commands behave as intended, including the review of a finished run,
+  which rightly saves nothing new. Merging the duplicate test hook and running
+  the full check.
+
+⏺ Bash(python3 - <<'E'
+      p='test/run-report.test.ts'; s=open(p).read()…)
+  ⎿  Updated test/run-report.test.ts +1 -3
+      20      dir = await tempDir('hw-report-');
+      21    });
+      22    afterEach(async () => {
+      23 +    vi.restoreAllMocks();                                      
+      24      await rt?.close();
+      25      rt = undefined;
+      26      await cleanup(dir);
+     ...
+      248      });
+      249      return printed;
+      250    };
+      250 -  afterEach(() => {                                           
+      251 -    vi.restoreAllMocks();                                     
+      252 -  });                                                         
+      251 
+      252    it('the file name is the UTC time it was made at, and the fi
+           le is what pnpm report prints', async () => {
+      253      rt = await mockRuntime(dir);
+  ⎿  (timeout 10m)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Each pnpm generate, resume and review now ends by saving a report in the run
+  folder and printing its path. pnpm check passes (290 tests and smoke), nothing
+  was paid, and nothing is committed. You have the earlier version staged, so
+  these new edits are unstaged on top of it.
+
+  runs/<runId>/
+    report_2026-11-30T15-53-38-957Z.md    suspended (after generate)
+    report_2026-11-30T15-53-40-744Z.md    done (after review)
+
+  How to tell if a report is outdated
+  - The time in the name is UTC and is taken just before the database is read.
+  - Compare it with the "Last saved" line of pnpm report <runId>, which is also
+    UTC. If "Last saved" is later than the name, the file is outdated.
+  - A live run can be saved again at any moment, so for one of those use pnpm
+    report.
+
+  How it behaves
+  - Earlier reports are kept. Each command adds a new file, and the newest one
+    includes all earlier tries of that run.
+  - Failed and suspended runs get a report too.
+  - A report that can't be written is only a warning. The result and exit code
+    stay the same.
+  - No report is saved by pnpm report (it only prints), by pnpm eval, or by a
+    command that was killed or stopped with an error before the run ended. A
+    later resume saves one.
+  - A resume that has nothing to do, such as on a finished run, still saves one.
+
+  I checked this with the real commands on mocks: generate, suspend and review;
+  then kill and resume, which had no report after the kill and one after the
+  resume. I also removed the error handling and then the timestamp on purpose,
+  and the tests caught both.
+
+  Rules changed: CLAUDE.md now allows this one file as an exception: built from
+  the database, read by no code, and never able to fail a run. A manifest.json
+  is still banned. I also updated architecture.md (docs/architecture.md), the
+  README, the inspect-run skill and the core runner spec
+  (docs/tasks/01-core-runner.md), which all said no such file exists or only
+  media is stored there.
+
+  Should I commit everything on feat/pipeline-build?
+
+❯ <ide_opened_file>The user opened the file /Users/mykolakovalchuk/Documents/te
+  st_tasks/holywater/app_folder/docs/architecture.md in the IDE. This may or
+  may not be related to the current task.</ide_opened_file>
+
+❯ commit
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Committed as de7ca5f on feat/pipeline-build: 17 files, covering the code,
+  tests and docs. The working tree is clean, and I haven't pushed it.
+
+  Your files had become unstaged since my last message, so I staged these 17 by
+  name. They were the only changed files in the tree.
