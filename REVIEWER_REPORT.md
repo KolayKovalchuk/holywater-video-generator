@@ -2,7 +2,7 @@
 
 One command turns a 1–3 sentence idea into an 8–30 s vertical video with a voiceover of the exact line. How to run it and which keys it needs: [README](README.md).
 
-**Example videos:** https://github.com/KolayKovalchuk/holywater-video-generator/releases/tag/dogs-day-v1
+**Example videos:** https://github.com/KolayKovalchuk/holywater-video-generator/releases/tag/dogs-day-v3
 
 ## Part 1. Stack
 
