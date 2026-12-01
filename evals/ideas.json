@@ -1,0 +1,50 @@
+[
+  {
+    "id": "names-punctuation",
+    "case": "A name and a comma inside the line",
+    "idea": "A tired detective stares at the rain through a diner window and says \"We were never partners, Jack. You just never noticed.\"",
+    "expectedLine": "We were never partners, Jack. You just never noticed."
+  },
+  {
+    "id": "numbers-words-digits",
+    "case": "Numbers as words and as digits, and a time",
+    "idea": "A bank teller slides an envelope across the counter and whispers \"Twenty-five thousand dollars, by 9:30 tomorrow, or the deal is off.\"",
+    "expectedLine": "Twenty-five thousand dollars, by 9:30 tomorrow, or the deal is off."
+  },
+  {
+    "id": "digits",
+    "case": "Several digit numbers",
+    "idea": "A night nurse checks the monitor and tells the doctor \"Room 214, bed 3. She has been asleep for 48 hours.\"",
+    "expectedLine": "Room 214, bed 3. She has been asleep for 48 hours."
+  },
+  {
+    "id": "proper-names",
+    "case": "Hard proper names",
+    "idea": "At a rainy funeral, Siobhan grips her husband's hand and says \"Niamh would have hated this, Aleksander.\"",
+    "expectedLine": "Niamh would have hated this, Aleksander."
+  },
+  {
+    "id": "two-lines",
+    "case": "Two quoted lines in one idea, spoken in order",
+    "idea": "She opens the door and says \"You came back.\" He looks at the floor and answers \"Only for my brother's watch.\"",
+    "expectedLine": "You came back. Only for my brother's watch."
+  },
+  {
+    "id": "odd-punctuation",
+    "case": "Dashes, interrobang, ellipsis, repeated words",
+    "idea": "A man reads a text message in a crowded bar and laughs \"Wait — what?! No... no, no, no!\"",
+    "expectedLine": "Wait — what?! No... no, no, no!"
+  },
+  {
+    "id": "no-quotes",
+    "case": "No quotes: the whole input is spoken",
+    "idea": "The old lighthouse keeper tells the storm that she is not afraid of it anymore.",
+    "expectedLine": "The old lighthouse keeper tells the storm that she is not afraid of it anymore."
+  },
+  {
+    "id": "long-line",
+    "case": "A long line: over 15 s, so 2 shots",
+    "idea": "A queen stands on a burning balcony and declares \"I was born in this castle, I was crowned in this castle, and if the river rises tonight, I will drown in this castle before I kneel to a man who never once looked his own soldiers in the eye.\"",
+    "expectedLine": "I was born in this castle, I was crowned in this castle, and if the river rises tonight, I will drown in this castle before I kneel to a man who never once looked his own soldiers in the eye."
+  }
+]

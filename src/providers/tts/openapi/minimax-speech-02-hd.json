@@ -1,0 +1,411 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Queue OpenAPI for fal-ai/minimax/speech-02-hd",
+    "version": "1.0.0",
+    "description": "The OpenAPI schema for the fal-ai/minimax/speech-02-hd queue.",
+    "x-fal-metadata": {
+      "endpointId": "fal-ai/minimax/speech-02-hd",
+      "category": "text-to-speech",
+      "thumbnailUrl": "https://v3b.fal.media/files/b/0a9f91b5/Li_VoZtaOd5__F9GMv1O4_yPTcO4eQ.png",
+      "playgroundUrl": "https://fal.ai/models/fal-ai/minimax/speech-02-hd",
+      "documentationUrl": "https://fal.ai/models/fal-ai/minimax/speech-02-hd/api",
+      "about": "Convert text to speech using MiniMax HD API."
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "apiKeyAuth": { "type": "apiKey", "in": "header", "name": "Authorization", "description": "Fal Key" }
+    },
+    "schemas": {
+      "QueueStatus": {
+        "type": "object",
+        "properties": {
+          "status": { "type": "string", "enum": ["IN_QUEUE", "IN_PROGRESS", "COMPLETED"] },
+          "request_id": { "type": "string", "description": "The request id." },
+          "response_url": { "type": "string", "description": "The response url." },
+          "status_url": { "type": "string", "description": "The status url." },
+          "cancel_url": { "type": "string", "description": "The cancel url." },
+          "logs": { "type": "object", "description": "The logs.", "additionalProperties": true },
+          "metrics": { "type": "object", "description": "The metrics.", "additionalProperties": true },
+          "queue_position": { "type": "integer", "description": "The queue position." }
+        },
+        "required": ["status", "request_id"]
+      },
+      "MinimaxSpeech02HdInput": {
+        "type": "object",
+        "required": ["text"],
+        "title": "TextToSpeechHDRequest",
+        "properties": {
+          "pronunciation_dict": {
+            "anyOf": [{ "$ref": "#/components/schemas/PronunciationDict" }, { "type": "null" }],
+            "description": "Custom pronunciation dictionary for text replacement"
+          },
+          "text": {
+            "type": "string",
+            "description": "Text to convert to speech (max 5000 characters, minimum 1 non-whitespace character)",
+            "title": "Text",
+            "examples": ["Hello world! This is a test of the text-to-speech system."],
+            "minLength": 1,
+            "maxLength": 5000
+          },
+          "audio_setting": {
+            "$ref": "#/components/schemas/AudioSetting",
+            "description": "Audio configuration settings"
+          },
+          "enable_safety_checker": {
+            "type": "boolean",
+            "title": "Enable Safety Checker",
+            "default": true,
+            "description": "Authorized callers may set false to request relaxed screening."
+          },
+          "voice_setting": {
+            "default": {
+              "vol": 1,
+              "voice_id": "Wise_Woman",
+              "pitch": 0,
+              "speed": 1,
+              "english_normalization": false
+            },
+            "$ref": "#/components/schemas/VoiceSetting",
+            "description": "Voice configuration settings"
+          },
+          "output_format": {
+            "type": "string",
+            "title": "Output Format",
+            "enum": ["url", "hex"],
+            "default": "hex",
+            "description": "Format of the output content (non-streaming only)"
+          },
+          "language_boost": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Chinese",
+                  "Chinese,Yue",
+                  "English",
+                  "Arabic",
+                  "Russian",
+                  "Spanish",
+                  "French",
+                  "Portuguese",
+                  "German",
+                  "Turkish",
+                  "Dutch",
+                  "Ukrainian",
+                  "Vietnamese",
+                  "Indonesian",
+                  "Japanese",
+                  "Italian",
+                  "Korean",
+                  "Thai",
+                  "Polish",
+                  "Romanian",
+                  "Greek",
+                  "Czech",
+                  "Finnish",
+                  "Hindi",
+                  "Bulgarian",
+                  "Danish",
+                  "Hebrew",
+                  "Malay",
+                  "Slovak",
+                  "Swedish",
+                  "Croatian",
+                  "Hungarian",
+                  "Norwegian",
+                  "Slovenian",
+                  "Catalan",
+                  "Nynorsk",
+                  "Afrikaans",
+                  "auto"
+                ]
+              },
+              { "type": "null" }
+            ],
+            "title": "Language Boost",
+            "description": "Enhance recognition of specified languages and dialects"
+          }
+        },
+        "x-fal-order-properties": [
+          "enable_safety_checker",
+          "text",
+          "voice_setting",
+          "audio_setting",
+          "language_boost",
+          "output_format",
+          "pronunciation_dict"
+        ]
+      },
+      "MinimaxSpeech02HdOutput": {
+        "type": "object",
+        "required": ["audio", "duration_ms"],
+        "title": "TextToSpeechOutput",
+        "properties": {
+          "audio": {
+            "examples": [{ "url": "https://fal.media/files/kangaroo/kojPUCNZ9iUGFGMR-xb7h_speech.mp3" }],
+            "$ref": "#/components/schemas/File",
+            "description": "The generated audio file"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "title": "Duration Ms",
+            "description": "Duration of the audio in milliseconds"
+          }
+        },
+        "x-fal-order-properties": ["audio", "duration_ms"]
+      },
+      "PronunciationDict": {
+        "type": "object",
+        "title": "PronunciationDict",
+        "properties": {
+          "tone_list": {
+            "type": "array",
+            "title": "Tone List",
+            "items": { "type": "string" },
+            "description": "List of pronunciation replacements in format ['text/(pronunciation)', ...]. For Chinese, tones are 1-5. Example: ['燕少飞/(yan4)(shao3)(fei1)']"
+          }
+        },
+        "x-fal-order-properties": ["tone_list"]
+      },
+      "AudioSetting": {
+        "type": "object",
+        "title": "AudioSetting",
+        "properties": {
+          "bitrate": {
+            "type": "integer",
+            "title": "Bitrate",
+            "enum": [32000, 64000, 128000, 256000],
+            "default": 128000,
+            "description": "Bitrate of generated audio"
+          },
+          "sample_rate": {
+            "type": "integer",
+            "title": "Sample Rate",
+            "enum": [8000, 16000, 22050, 24000, 32000, 44100],
+            "default": 32000,
+            "description": "Sample rate of generated audio"
+          },
+          "format": {
+            "type": "string",
+            "title": "Format",
+            "enum": ["mp3", "pcm", "flac"],
+            "default": "mp3",
+            "description": "Audio format"
+          },
+          "channel": {
+            "type": "integer",
+            "title": "Channel",
+            "enum": [1, 2],
+            "default": 1,
+            "description": "Number of audio channels (1=mono, 2=stereo)"
+          }
+        },
+        "x-fal-order-properties": ["sample_rate", "bitrate", "format", "channel"]
+      },
+      "VoiceSetting": {
+        "type": "object",
+        "title": "VoiceSetting",
+        "properties": {
+          "vol": {
+            "type": "number",
+            "description": "Volume (0-10)",
+            "minimum": 0.01,
+            "title": "Vol",
+            "default": 1,
+            "maximum": 10
+          },
+          "voice_id": {
+            "type": "string",
+            "title": "Voice Id",
+            "examples": [
+              "Wise_Woman",
+              "Friendly_Person",
+              "Inspirational_girl",
+              "Deep_Voice_Man",
+              "Calm_Woman",
+              "Casual_Guy",
+              "Lively_Girl",
+              "Patient_Man",
+              "Young_Knight",
+              "Determined_Man",
+              "Lovely_Girl",
+              "Decent_Boy",
+              "Imposing_Manner",
+              "Elegant_Man",
+              "Abbess",
+              "Sweet_Girl_2",
+              "Exuberant_Girl"
+            ],
+            "default": "Wise_Woman",
+            "minLength": 1,
+            "description": "Predefined voice ID to use for synthesis"
+          },
+          "emotion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["happy", "sad", "angry", "fearful", "disgusted", "surprised", "neutral"]
+              },
+              { "type": "null" }
+            ],
+            "title": "Emotion",
+            "description": "Emotion of the generated speech"
+          },
+          "pitch": {
+            "type": "integer",
+            "description": "Voice pitch (-12 to 12)",
+            "minimum": -12,
+            "title": "Pitch",
+            "default": 0,
+            "maximum": 12
+          },
+          "speed": {
+            "type": "number",
+            "description": "Speech speed (0.5-2.0)",
+            "minimum": 0.5,
+            "title": "Speed",
+            "default": 1,
+            "maximum": 2
+          },
+          "english_normalization": {
+            "type": "boolean",
+            "title": "English Normalization",
+            "default": false,
+            "description": "Enables English text normalization to improve number reading performance, with a slight increase in latency"
+          }
+        },
+        "x-fal-order-properties": ["voice_id", "speed", "vol", "pitch", "emotion", "english_normalization"]
+      },
+      "File": {
+        "type": "object",
+        "required": ["url"],
+        "title": "File",
+        "properties": {
+          "file_name": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "File Name",
+            "examples": ["z9RV14K95DvU.png"],
+            "description": "The name of the file. It will be auto-generated if not provided."
+          },
+          "content_type": {
+            "anyOf": [{ "type": "string" }, { "type": "null" }],
+            "title": "Content Type",
+            "examples": ["image/png"],
+            "description": "The mime type of the file."
+          },
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "description": "The URL where the file can be downloaded from."
+          },
+          "file_size": {
+            "anyOf": [{ "type": "integer" }, { "type": "null" }],
+            "title": "File Size",
+            "examples": [4404019],
+            "description": "The size of the file in bytes."
+          }
+        },
+        "x-fal-order-properties": ["url", "content_type", "file_name", "file_size"]
+      }
+    }
+  },
+  "paths": {
+    "/fal-ai/minimax/speech-02-hd/requests/{request_id}/status": {
+      "get": {
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "description": "Request ID" }
+          },
+          {
+            "name": "logs",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "description": "Whether to include logs (`1`) in the response or not (`0`)."
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request status.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/QueueStatus" } } }
+          }
+        }
+      }
+    },
+    "/fal-ai/minimax/speech-02-hd/requests/{request_id}/cancel": {
+      "put": {
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "description": "Request ID" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request was cancelled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "description": "Whether the request was cancelled successfully."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/fal-ai/minimax/speech-02-hd": {
+      "post": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/MinimaxSpeech02HdInput" } }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The request status.",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/QueueStatus" } } }
+          }
+        }
+      }
+    },
+    "/fal-ai/minimax/speech-02-hd/requests/{request_id}": {
+      "get": {
+        "parameters": [
+          {
+            "name": "request_id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "description": "Request ID" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result of the request.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/MinimaxSpeech02HdOutput" } }
+            }
+          }
+        }
+      }
+    }
+  },
+  "servers": [{ "url": "https://queue.fal.run" }],
+  "security": [{ "apiKeyAuth": [] }]
+}
