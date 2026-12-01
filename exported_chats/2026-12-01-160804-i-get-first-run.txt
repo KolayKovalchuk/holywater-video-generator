@@ -1,0 +1,1597 @@
+
+❯ <ide_opened_file>The user opened the file
+  /Users/mykolakovalchuk/Documents/test_tasks/holywater/app_folder/.env in the
+  IDE. This may or may not be related to the current task.</ide_opened_file>
+
+❯ i get first run
+  the original background sound of original generated video is lost
+  I want to put generated audio over the original one
+  is it bug or intented?
+  how to fix this?
+
+⏺ I'll check the docs, the code and your actual run.
+
+  Ran 4 shell commands (ctrl+o to expand)
+
+⏺ Intended, it seems. I'll check whether your clip really has a soundtrack, then
+  make a free local preview mix without touching the run or the code.
+
+  Ran 4 shell commands (ctrl+o to expand)
+
+⏺ It's intended, not a bug. Your Gemini clip does have a soundtrack, but the
+  pipeline throws it away when it builds the final file.
+
+  ┌───────────────────┬────────────────────────┬──────────────────────────┐
+  │                   │ While the voice speaks │     After the voice      │
+  ├───────────────────┼────────────────────────┼──────────────────────────┤
+  │ Current final.mp4 │ -19 dB                 │ -91 dB (digital silence) │
+  ├───────────────────┼────────────────────────┼──────────────────────────┤
+  │ Preview mix       │ -19 dB                 │ -25 dB                   │
+  └───────────────────┴────────────────────────┴──────────────────────────┘
+
+  The line lasts about 2 s and the video 8 s, so about 5 of those seconds are
+  silent.
+
+  Where it's dropped
+
+  - Decision: ADR 0007 (docs/adr/0007-voiceover-separate-tts.md) says the
+    voiceover is the only audio. That way the video model can't add or change
+    spoken words. ADR 0006 (docs/adr/0006-video-models.md) says the same for
+    Gemini.
+  - Code: assemble.ts (src/media/assemble.ts) uses only each clip's video
+    ([i:v]) and the voiceover. smoke.ts:90 (src/cli/smoke.ts#L90) even checks
+    that the clip audio is gone.
+
+  Hear it first
+
+  I mixed your existing clip and voiceover locally, at no cost. The background
+  gets quieter while the voice speaks:
+
+  /private/tmp/claude-501/-Users-mykolakovalchuk-Documents-test-tasks-holywater-
+  app-folder/aeb44df1-4199-4ef5-971b-1faa15682ca7/scratchpad/preview-mix.mp4
+
+  I can measure levels but can't listen, so please check for talking, singing or
+  unwanted music. Gemini has no audio switch, so the prompt is the only control
+  over what it generates.
+
+  How I'd fix it
+
+  1. Mix in assemble: set the background to about -24 LUFS, lower it under the
+     voice, add a limiter, and leave the voice at -16 LUFS. Fade at the cut
+     between two shots, and use silence if a clip has no audio.
+  2. Prompt: ask for natural ambient sound only, with no voices, singing or
+     music.
+  3. Guard the spoken line: run STT on each clip's own audio. If it hears any
+     word, or the check fails, leave out that clip's sound and use only the
+     voiceover. This costs one extra STT call per clip, and never a video
+     regeneration.
+  4. Seedance: set generate_audio: true. Its fal schema says the price is the
+     same.
+  5. Tests and docs: the smoke test should expect background sound after the
+     voice, plus tests for a clip with speech and one with no audio track. Add
+     ADR 0016, partly superseding 0006, 0007 and 0013, then update
+     architecture.md and CLAUDE.md.
+
+  Step 3 matters most: the pipeline checks the voiceover before mixing, and
+  nothing listens to the final file. Without it, a character mumbling in the
+  clip would reach the final video unnoticed. STT can still miss faint speech,
+  so listen to the two final videos yourself.
+
+  Your current run doesn't need a new paid video, because the original clip is
+  still on disk.
+
+  Your call
+
+  This reverses an accepted decision, so I haven't changed anything in the repo.
+  Shall I write ADR 0016 and implement all five steps? I recommend that.
+  Skipping step 3 is simpler, but it weakens the word-for-word guarantee, and
+  ADR 0016 would have to say so.
+
+❯ <ide_opened_file>The user opened the file
+  /Users/mykolakovalchuk/Documents/test_tasks/holywater/app_folder/.env.example
+  in the IDE. This may or may not be related to the current
+  task.</ide_opened_file>
+
+❯ write ADR 0016 and implement all five steps
+  with small change
+  add env config of assemple so it easy to change sound level in future
+  as default set proposed by you level
+
+⏺ Starting with the repo's recipes, since this touches a stage, a model mapper
+  and ADRs.
+
+⏺ Skill(add-pipeline-stage)
+  ⎿  Loaded skill
+
+⏺ Skill(repo-docs)
+  ⎿  Loaded skill
+
+  Ran 16 shell commands (ctrl+o to expand)
+
+⏺ The baseline is green with 228 tests plus smoke. Next I'm reading a few
+  remaining files, then measuring how much the preview lowered the background
+  under the voice so the default matches. · summary
+
+  Ran 3 shell commands (ctrl+o to expand)
+
+⏺ The preview cut the background by about 13.6 dB under the voice, so I'm
+  setting the default BACKGROUND_DUCK_DB to 14 and ducking by the voice's start
+  and end times instead of using a compressor. Next I'll work on the media layer
+  and config. · summary
+
+⏺ Bash(cd /Users/mykolakovalchuk/Documents/test_tasks/holywater/app_folder; grep
+      -rniE "audio" docs/tasks/04* docs/tasks/05* docs/tasks/README.md | cut
+      -c1-300
+      python3…)
+  ⎿  Updated .env.example +5
+      28  # TAIL_S=0.5
+      29  # DURATION_TOLERANCE_S=0.3
+      30 
+      31 +# Assemble: sound levels of the final mix. They apply to new ru
+         +ns: a run keeps the ones it started with.                      
+      32 +# VOICE_LUFS=-16            # loudness of the voiceover        
+      33 +# BACKGROUND_LUFS=-24       # loudness of the clips' own sound 
+         +while nobody speaks; lower is quieter                          
+      34 +# BACKGROUND_DUCK_DB=14     # how much lower that sound is whil
+         +e the voice speaks; 0 turns this off                           
+      35 +                                                               
+      36  # Storage and media.
+      37  # RUNS_DIR=runs             # media in runs/<runId>/, state in
+          runs/mastra.db
+      38  # FFMPEG_PATH=              # use a system FFmpeg instead of th
+          e one bundled by node-av
+  ⎿  Updated src/config/config.ts +12
+      12 
+      13  const num = (fallback: number) => z.coerce.number().finite().de
+          fault(fallback);
+      14  const int = (fallback: number) => z.coerce.number().int().defau
+          lt(fallback);
+      15 +const level = (fallback: number) => z.coerce.number().min(-70).
+         +max(-5).default(fallback);                                     
+      16  const bool = (fallback: boolean) =>
+      17    z
+      18      .enum(['true', 'false', '1', '0'])
+     ...
+      61    OUTPUT_HEIGHT: int(1920),
+      62    OUTPUT_FPS: int(30),
+      63 
+      64 +  // Assemble: sound levels of the mix (ADR 0016). The LUFS ran
+         +ge is what FFmpeg's loudnorm takes.                            
+      65 +  VOICE_LUFS: level(-16),                                      
+      66 +  BACKGROUND_LUFS: level(-24),                                 
+      67 +  BACKGROUND_DUCK_DB: z.coerce.number().min(0).max(60).default(
+         +14),                                                           
+      68 +                                                               
+      69    // Timeouts, in milliseconds.
+      70    LLM_TIMEOUT_MS: int(60_000),
+      71    TTS_TIMEOUT_MS: int(300_000),
+     ...
+      149      aspectTolerance: z.number(),
+      150    }),
+      151    output: z.object({ width: z.number().int(), height: z.number
+           ().int(), fps: z.number().int() }),
+      152 +  audio: z.object({ voiceLufs: z.number(), backgroundLufs: z.n
+          +umber(), backgroundDuckDb: z.number() }),                     
+      153    pollIntervalMs: z.number().int(),
+      154    options: RunOptionsSchema,
+      155    /** `mock` runs use the offline mocks; resume and review reo
+           pen a run in the mode it started in. */
+     ...
+      195        aspectTolerance: config.ASPECT_TOLERANCE,
+      196      },
+      197      output: { width: config.OUTPUT_WIDTH, height: config.OUTPU
+           T_HEIGHT, fps: config.OUTPUT_FPS },
+      198 +    audio: {                                                  
+      199 +      voiceLufs: config.VOICE_LUFS,                           
+      200 +      backgroundLufs: config.BACKGROUND_LUFS,                 
+      201 +      backgroundDuckDb: config.BACKGROUND_DUCK_DB,            
+      202 +    },                                                        
+      203      pollIntervalMs: config.POLL_INTERVAL_MS,
+      204      options,
+      205    };
+  ⎿  Updated src/media/analyse.ts +8 -2
+       4   * Measurements used by `pnpm smoke` to check the mux and the s
+          ubtitle burn-in on test media.
+       5   */
+       6 
+       7 -/** Mean and max volume (dBFS) of the first audio track between
+         - start and start+duration. */                                  
+       7 +/**                                                            
+       8 + * Mean and max volume (dBFS) of the first audio track between 
+         +start and start+duration.                                      
+       9 + * `bandHz` keeps only the sound around that pitch, to tell a c
+         +lip's tone from the voice's.                                   
+      10 + */                                                            
+      11  export async function audioLevelsDb(
+      12    file: string,
+      13    startS: number,
+      14    durationS: number,
+      15 +  bandHz?: number,                                             
+      16  ): Promise<{ meanDb: number; maxDb: number }> {
+      17    const { stderr } = await runFfmpeg(
+      18      [
+     ...
+      25        '-map',
+      26        '0:a:0',
+      27        '-af',
+      24 -      'volumedetect',                                          
+      28 +      bandHz === undefined                                     
+      29 +        ? 'volumedetect'                                       
+      30 +        : `${`bandpass=f=${bandHz}:width_type=h:w=60,`.repeat(3
+         +)}volumedetect`,                                               
+      31        '-f',
+      32        'null',
+      33        '-',
+  ⎿  Updated src/media/assemble.ts +59 -4
+       7   * - every shot is re-encoded (never stream-copied), scaled and
+           cropped to the output size,
+       8   *   padded by cloning its last frame if it runs short, then cu
+          t to its planned length;
+       9   * - the shots are joined with the concat filter;
+      10 - * - the video's own audio is never mapped: the verified voiceo
+         -ver is the only audio input;                                   
+      10   * - the voiceover is loudness-normalised, delayed by the lead-
+          in and padded with silence to the end;
+      11 + * - a shot's own sound goes under the voiceover only when the 
+         +caller says so (ADR 0016): normalised                          
+      12 + *   to the background level, faded at its edges, lowered while
+         + the voice speaks. Any other shot is                           
+      13 + *   silent there. With no sound at all, the voiceover is the o
+         +nly audio input;                                               
+      14   * - subtitles are burned in when an ASS file is given.
+      15   */
+      16 
+      17 +/** Sound levels of the mix, from config (ADR 0016). */        
+      18 +export type MixLevels = {                                      
+      19 +  /** Loudness of the voiceover, LUFS. */                      
+      20 +  voiceLufs: number;                                           
+      21 +  /** Loudness of the shots' own sound while nobody speaks, LUF
+         +S. */                                                          
+      22 +  backgroundLufs: number;                                      
+      23 +  /** How much lower that sound is while the voice speaks, dB. 
+         +*/                                                             
+      24 +  backgroundDuckDb: number;                                    
+      25 +};                                                             
+      26 +                                                               
+      27  export type AssembleInput = {
+      16 -  shots: { path: string; durationS: number }[];                
+      28 +  /** `useSound`: mix in the shot's own audio. Only for a clip 
+         +that has audio and passed verify_clip_audio. */                
+      29 +  shots: { path: string; durationS: number; useSound: boolean }
+         +[];                                                            
+      30    voicePath: string;
+      31 +  voiceDurationS: number;                                      
+      32    leadInS: number;
+      33    totalS: number;
+      34 +  levels: MixLevels;                                           
+      35    /** ASS file to burn in; omit for `--no-subtitles`. */
+      36    subtitlesPath?: string | undefined;
+      37    width: number;
+     ...
+      40    out: string;
+      41  };
+      42 
+      43 +/** Fade of the background at both ends of a shot, and in and o
+         +ut of the ducking. */                                          
+      44 +const FADE_S = 0.2;                                            
+      45 +const STEREO_48K = 'aresample=48000,aformat=channel_layouts=ste
+         +reo';                                                          
+      46 +                                                               
+     … +51 lines (ctrl+o to expand)
+  ⎿  Updated src/media/index.ts +1 -1
+      3   * Stages, mocks and the smoke check import from here.
+      4   */
+      5  export { audioLevelsDb, brightPixelShare } from './analyse.ts';
+      6 -export { type AssembleInput, assembleArgs, assembleFinal } from 
+        -'./assemble.ts';                                                
+      6 +export { type AssembleInput, assembleArgs, assembleFinal, type M
+        +ixLevels } from './assemble.ts';                                
+      7  export { checkFfmpeg, ffmpegBinary, runFfmpeg, setFfmpegPath } f
+         rom './ffmpeg.ts';
+      8  export { type MediaInfo, MediaInfoSchema, probeMedia, streamDura
+         tionS } from './probe.ts';
+      9  export { buildAss, type SubtitleCue } from './subtitles.ts';
+  ⎿  … +1 file changed
+     src/media/test-media.ts
+
+⏺ Now the pipeline: the new verify_clip_audio step, the prompt, Seedance, and
+  the mocks.
+
+⏺ Bash(cd /Users/mykolakovalchuk/Documents/test_tasks/holywater/app_folder
+      python3 - <<'E'…)
+  ⎿  Updated src/cli/smoke.ts +57 -24
+      14    makeTestTone,
+      15    makeTestVideo,
+      16  } from '../media/index.ts';
+      17 +import { FakeFaultsSchema } from '../providers/fal/fake-transpo
+         +rt.ts';                                                        
+      18  import { startRun } from '../workflow/runs.ts';
+      19  import { createRuntime } from '../workflow/runtime.ts';
+      20  import { finalChecks } from '../workflow/steps/assemble.ts';
+     ...
+      24   * pnpm smoke: an offline check that needs no keys and no netwo
+          rk (ADR 0012, ADR 0013).
+      25   * 1. FFmpeg runs and has the subtitles filter.
+      26   * 2. The whole pipeline runs on mock providers and passes qc_f
+          inal.
+      26 - * 3. The mux: the voiceover is the only audio; the clips' own 
+         -tone track is gone.                                            
+      27 + * 3. The mix: the voiceover at its level, over the clips' own 
+         +tone at its level, lower while the voice speaks.               
+      28   * 4. A test subtitle is burned in and visible.
+      29   * 5. qc_final catches a final file whose audio is cut short.
+      30   */
+     ...
+      48      check('ffmpeg runs, has the subtitles filter', true, ff.ver
+          sion);
+      49 
+      50      // 2. The whole pipeline on mocks.
+      50 -    const config = loadConfig({ ...process.env, RUNS_DIR: path.
+         -join(dir, 'runs'), POLL_INTERVAL_MS: '20' });                  
+      51 +    const config = loadConfig({                                
+      52 +      ...process.env,                                          
+      53 +      RUNS_DIR: path.join(dir, 'runs'),                        
+      54 +      POLL_INTERVAL_MS: '20',                                  
+      55 +      // The default levels: the check is of the mix, not of th
+         +e user's own levels.                                           
+      56 +      VOICE_LUFS: '',                                          
+      57 +      BACKGROUND_LUFS: '',                                     
+      58 +      BACKGROUND_DUCK_DB: '',                                  
+      59 +    });                                                        
+      60      const rt = await createRuntime({
+      61        config,
+      62        mode: 'mock',
+      63        logger: values.verbose ? createLogger('info') : silentLog
+          ger,
+      55 -      faults: { failJobs: {}, speech: {}, wrongAspect: {} },   
+      64 +      faults: FakeFaultsSchema.parse({}),                      
+      65        mockDelayMs: 0,
+      66      });
+      67      const idea = 'An old sailor looks at the sea and says "The 
+          storm took everything, but not my name."';
+     ...
+      77        `${o.durationS.toFixed(2)} s, ${o.width}x${o.height}, ${o
+          .label}`,
+      78      );
+      79 
+     … +106 lines (ctrl+o to expand)
+  ⎿  Updated src/db/jobs.ts +1 -1
+      2  import { z } from 'zod';
+      3  import { type Db, nowIso } from './db.ts';
+      4 
+      5 -export const STAGES = ['script', 'tts', 'verify_audio', 'video']
+        - as const;                                                      
+      5 +export const STAGES = ['script', 'tts', 'verify_audio', 'video',
+        + 'verify_clip_audio'] as const;                                 
+      6  export type JobStage = (typeof STAGES)[number];
+      7  export type ProviderKind = 'llm' | 'tts' | 'stt' | 'video';
+      8 
+  ⎿  Updated src/eval/metrics.ts +1 -3
+      1 -import type { JobRow } from '../db/jobs.ts';                    
+      1 +import { type JobRow, STAGES } from '../db/jobs.ts';            
+      2  import { peekRun } from '../workflow/runs.ts';
+      3  import type { Runtime } from '../workflow/runtime.ts';
+      4 
+     ...
+      32    script: { characterAndSetting: string; shots: string[] } | nu
+          ll;
+      33  };
+      34 
+      35 -const STAGES = ['script', 'tts', 'verify_audio', 'video'] as co
+         -nst;                                                           
+      36 -                                                               
+      35  function stageStats(rows: JobRow[], stage: string): StageStats
+          {
+      36    const r = rows.filter((x) => x.stage === stage);
+      37    return {
+  ⎿  Updated src/eval/report.ts +2 -2
+      1 +import { STAGES } from '../db/jobs.ts';                         
+      2  import type { EvalKind, RunMetrics } from './metrics.ts';
+      3 
+      4  /**
+     ...
+      62  }
+      63 
+      64  function stageTable(metrics: RunMetrics[]): string[] {
+      64 -  const stages = ['script', 'tts', 'verify_audio', 'video'];   
+      65    const lines = [
+      66      '| Stage | Attempts (avg / max per run) | Failed attempts |
+           Latency per attempt (avg) |',
+      67      '| --- | --- | --- | --- |',
+      68    ];
+      69 -  for (const s of stages) {                                    
+      69 +  for (const s of STAGES) {                                    
+      70      const st = metrics.map((m) => m.stages[s]!).filter(Boolean)
+          ;
+      71      const attempts = st.map((x) => x.attempts);
+      72      const totalAttempts = attempts.reduce((a, b) => a + b, 0);
+  ⎿  Updated src/providers/fal/fake-transport.ts +6
+      13   * - FAKE_FAL_DELAY_MS: how long a job stays pending (default 0
+          ).
+      14   * - FAKE_FAL_FAULTS: JSON, e.g. {"failJobs":{"google/...":[1]}
+          ,"speech":{"1":"drop"},"wrongAspect":{"google/...":[2]}}:
+      15   *   fail the 1st job of that endpoint; make the 1st TTS take d
+          rop a word; make the 2nd video 16:9.
+      16 + *   Also "clipSpeech":{"google/...":{"1":"hello"}}: words can 
+         +be heard in the 1st video;                                     
+      17 + *   "silentClip":{"google/...":[1]}: the 1st video has no audi
+         +o track.                                                       
+      18   */
+      19 
+      20  export const FakeFaultsSchema = z.object({
+      21    failJobs: z.record(z.string(), z.array(z.number().int())).def
+          ault({}),
+      22    speech: z.record(z.string(), z.enum(['drop', 'swap', 'add']))
+          .default({}),
+      23    wrongAspect: z.record(z.string(), z.array(z.number().int())).
+          default({}),
+      24 +  clipSpeech: z.record(z.string(), z.record(z.string(), z.strin
+         +g())).default({}),                                             
+      25 +  silentClip: z.record(z.string(), z.array(z.number().int())).d
+         +efault({}),                                                    
+      26  });
+      27  export type FakeFaults = z.infer<typeof FakeFaultsSchema>;
+      28 
+     ...
+      124          jobIndex: job.index,
+      125          speechFault,
+      126          wrongAspect,
+      127 +        clipSpeech: faults.clipSpeech[endpointId]?.[String(job
+          +.index)],                                                     
+      128 +        silentClip: faults.silentClip[endpointId]?.includes(jo
+          +b.index) ?? false,                                            
+      129        });
+      130        await writeJob({ ...job, output });
+      131        return output;
+  ⎿  … +11 files changed
+     src/providers/fal/mock-media.ts
+     src/providers/fal/transport.ts
+     src/providers/video/gemini-omni-flash-1-2.mock.ts
+     +8 more
+
+⏺ Bash(cd /Users/mykolakovalchuk/Documents/test_tasks/holywater/app_folder
+      python3 - <<'E'…)
+  ⎿  Updated test/assemble.test.ts +134 -4
+       1  import { mkdtemp, rm } from 'node:fs/promises';
+       2  import os from 'node:os';
+       3  import path from 'node:path';
+       4 -import { afterAll, beforeAll, expect, it } from 'vitest';      
+       5 -import { assembleFinal } from '../src/media/assemble.ts';      
+       4 +import { afterAll, beforeAll, describe, expect, it } from 'vite
+         +st';                                                           
+       5 +import { audioLevelsDb } from '../src/media/analyse.ts';       
+       6 +import { assembleFinal, type MixLevels } from '../src/media/ass
+         +emble.ts';                                                     
+       7  import { runFfmpeg } from '../src/media/ffmpeg.ts';
+       7 -import { makeBlankVideo, makeTestTone } from '../src/media/test
+         --media.ts';                                                    
+       8 +import { streamDurationS } from '../src/media/probe.ts';       
+       9 +import { makeBlankVideo, makeTestTone, makeTestVideo } from '..
+         +/src/media/test-media.ts';                                     
+      10 
+      11  const RATE = 48_000;
+      12 +const LEVELS = { voiceLufs: -16, backgroundLufs: -24, backgroun
+         +dDuckDb: 14 };                                                 
+      13  let dir: string;
+      14 
+      15  beforeAll(async () => {
+     ...
+      40      await makeBlankVideo(shot, { durationS: totalS, width: 90,
+          height: 160 });
+      41      await makeTestTone(voice, { durationS: takeS });
+      42      await assembleFinal({
+      40 -      shots: [{ path: shot, durationS: totalS }],              
+      43 +      shots: [{ path: shot, durationS: totalS, useSound: false 
+         +}],                                                            
+      44        voicePath: voice,
+      45 +      voiceDurationS: takeS,                                   
+      46 +      levels: LEVELS,                                          
+      47        leadInS,
+      48        totalS,
+      49        width: 90,
+     ...
+       62    },
+       63    60_000,
+       64  );
+       65 +                                                              
+       66 +/** The clips carry a 1 kHz tone, the voice is a 440 Hz tone t
+          +hat speaks from 0.5 s to 3.5 s. */                            
+       67 +describe("the shots' own sound under the voiceover (ADR 0016)"
+          +, () => {                                                     
+       68 +  const VOICE_HZ = 440;                                       
+       69 +  const CLIP_HZ = 1000;                                       
+       70 +  let clip: string;                                           
+       71 +  let voice: string;                                          
+       72 +  let n = 0;                                                  
+     … +117 lines (ctrl+o to expand)
+  ⎿  Updated test/crash-resume.test.ts +82 -75
+      3  import { afterAll, beforeAll, describe, expect, it } from 'vites
+         t';
+      4  import { sleep } from '../src/core/time.ts';
+      5  import { openDb } from '../src/db/db.ts';
+      6 -import { JobsRepo } from '../src/db/jobs.ts';                   
+      6 +import { JobsRepo, STAGES } from '../src/db/jobs.ts';           
+      7  import { createMockProviders } from '../src/providers/index.ts';
+      8  import { resumeRun, startRun } from '../src/workflow/runs.ts';
+      9  import { mockDir } from '../src/workflow/runtime.ts';
+     ...
+       18  const LEASE_TTL_MS = '2000';
+       19 
+       20  describe('crash-resume', () => {
+       21 -  let dir: string;                                            
+       21 +  let root: string;                                           
+       22    beforeAll(async () => {
+       23 -    dir = await tempDir('hw-crash-');                         
+       23 +    root = await tempDir('hw-crash-');                        
+       24      process.env.MASTRA_AGENT_THREAD_LEASE_TTL_MS = LEASE_TTL_M
+           S;
+       25    });
+       26    afterAll(async () => {
+       27 -    await cleanup(dir);                                       
+       27 +    await cleanup(root);                                      
+       28    });
+       29 
+       30 -  it('finishes a killed run with pnpm resume, without repeatin
+          -g paid stages', async () => {                                 
+       31 -    const child = spawn(                                      
+       32 -      process.execPath,                                       
+       33 -      [                                                       
+       34 -        '--disable-warning=ExperimentalWarning',              
+       35 -        path.join(import.meta.dirname, 'fixtures', 'run-child.
+          -ts'),                                                         
+       36 -        dir,                                                  
+       37 -        IDEA_QUOTED,                                          
+       38 -      ],                                                      
+       39 -      {                                                       
+       40 -        env: {                                                
+       41 -          ...process.env,                                     
+       42 -          MASTRA_AGENT_THREAD_LEASE_TTL_MS: LEASE_TTL_MS,     
+       43 -          // Every fake fal job stays pending for 3 s, so the 
+          -kill lands while a job is in flight.                          
+       44 -          FAKE_FAL_DELAY_MS: '3000',                          
+       45 -          LOG_LEVEL: 'silent',                                
+       30 +  it.each(['video', 'verify_clip_audio'] as const)(           
+     … +153 lines (ctrl+o to expand)
+  ⎿  Updated test/pipeline.test.ts +111 -1
+       2  import { readdir, readFile } from 'node:fs/promises';
+       3  import path from 'node:path';
+       4  import { afterEach, beforeEach, describe, expect, it } from 'vi
+          test';
+       5 +import { audioLevelsDb } from '../src/media/index.ts';         
+       6  import { createMockLlm, mockScriptResponder } from '../src/prov
+          iders/llm/mock-llm.ts';
+       7  import { containsLine } from '../src/text/leak.ts';
+       8  import { LINE_PLACEHOLDER, parseLine } from '../src/text/line.t
+          s';
+       8 -import { reviewRun, startRun } from '../src/workflow/runs.ts'; 
+       9 +import { type RunOutcome, reviewRun, startRun } from '../src/wo
+         +rkflow/runs.ts';                                               
+      10  import { mockDir, type Runtime } from '../src/workflow/runtime.
+          ts';
+      11  import { cleanup, IDEA_QUOTED, mockRuntime, NO_REVIEW_OPTS, REV
+          IEW_OPTS, tempDir } from './helpers.ts';
+      12 
+     ...
+      311      expect(await stageRows(out.runId, 'video')).toHaveLength(3
+           );
+      312    });
+      313 
+      314 +  // ---------- verify_clip_audio (ADR 0016) ----------       
+      315 +                                                              
+      316 +  const STT_ENDPOINT = 'fal-ai/elevenlabs/speech-to-text/scrib
+          +e-v2';                                                        
+      317 +  const LONG_IDEA = `A narrator says "${words(45)}."`;        
+      318 +  /** Loudest sound near the end of the final video, where the
+          + voiceover is over. */                                        
+      319 +  const tailMaxDb = async (out: RunOutcome) => {              
+      320 +    if (out.status !== 'done') throw new Error(`run ${out.stat
+          +us}`);                                                        
+      321 +    return (await audioLevelsDb(out.output.finalPath, out.outp
+          +ut.durationS - 1.5, 1)).maxDb;                                
+      322 +  };                                                          
+      323 +                                                              
+      324 +  it('a clip with no words is checked once, and its sound is i
+          +n the final video', async () => {                             
+      325 +    rt = await mockRuntime(dir);                              
+      326 +    const out = await startRun(rt, IDEA_QUOTED, REVIEW_OPTS); 
+      327 +    const rows = await stageRows(out.runId, 'verify_clip_audio
+          +');                                                           
+      328 +    expect(rows.map((r) => [r.shot_index, r.attempt, r.status]
+          +)).toEqual([[0, 1, 'done']]);                                 
+      329 +    expect(await tailMaxDb(out)).toBeGreaterThan(-40);        
+      330 +  });                                                         
+      331 +                                                              
+      332 +  it('a clip with words loses its sound, and is not generated 
+          +again', async () => {                                         
+      333 +    rt = await mockRuntime(dir, { faults: { clipSpeech: { [VID
+          +EO_ENDPOINT]: { '1': 'hello' } } } });                        
+      334 +    const out = await startRun(rt, IDEA_QUOTED, REVIEW_OPTS); 
+      335 +    expect(await stageRows(out.runId, 'video')).toHaveLength(1
+          +);                                                            
+      336 +    expect(await stageRows(out.runId, 'verify_clip_audio')).to
+          +HaveLength(1);                                                
+      337 +    expect(await tailMaxDb(out)).toBeLessThan(-60);           
+      338 +  });                                                         
+     … +89 lines (ctrl+o to expand)
+  ⎿  Updated test/providers.test.ts +3 -3
+      83    }
+      84  });
+      85 
+      86 -describe('video requests turn audio off where the model allows 
+         -it', () => {                                                   
+      87 -  it('seedance-2 sends generate_audio: false', () => {         
+      88 -    expect(VIDEO_MODELS['seedance-2']!.toInput(videoReqs[0]!)).
+         -toMatchObject({ generate_audio: false });                      
+      86 +describe('video requests ask for the sound of the clip (ADR 001
+         +6)', () => {                                                   
+      87 +  it('seedance-2 sends generate_audio: true', () => {          
+      88 +    expect(VIDEO_MODELS['seedance-2']!.toInput(videoReqs[0]!)).
+         +toMatchObject({ generate_audio: true });                       
+      89    });
+      90    it('gemini-omni-flash-1.2 has no audio switch in its schema',
+           () => {
+      91      const api = openapi('video', 'gemini-omni-flash-1.2');
+  ⎿  Updated test/resume-failed.test.ts +63 -1
+       1  import { afterEach, beforeEach, describe, expect, it } from 'vi
+          test';
+       2 -import { ConfigError, TransientError } from '../src/core/errors
+         -.ts';                                                          
+       2 +import {                                                       
+       3 +  ConfigError,                                                 
+       4 +  SubmitRejectedError,                                         
+       5 +  SubmitUnconfirmedError,                                      
+       6 +  TransientError,                                              
+       7 +} from '../src/core/errors.ts';                                
+       8  import { createMockLlm } from '../src/providers/llm/mock-llm.ts
+          ';
+       9  import { resumeRun, reviewRun, startRun } from '../src/workflow
+          /runs.ts';
+      10  import type { Runtime } from '../src/workflow/runtime.ts';
+     ...
+      215      expect((await rows(out.runId, 'script')).map((x) => [x.att
+           empt, x.status])).toEqual([[1, 'done']]);
+      216    });
+      217 
+      218 +  // ---------- verify_clip_audio (ADR 0016): the second STT j
+          +ob of a run ----------                                        
+      219 +                                                              
+      220 +  const secondSubmit = (error: () => Error) => {              
+      221 +    let n = 0;                                                
+      222 +    return () => (++n >= 2 ? error() : null);                 
+      223 +  };                                                          
+      224 +                                                              
+      225 +  it.each([                                                   
+      226 +    ['a wrong key', () => new ConfigError('HTTP 401')],       
+      227 +    ['an outage', () => new TransientError('fetch failed: ENOT
+          +FOUND')],                                                     
+      228 +  ])(                                                         
+      229 +    '%s at the clip check fails the run; resume asks again and
+          + pays for no second clip',                                    
+      230 +    async (_, error) => {                                     
+      231 +      const r = await open();                                 
+      232 +      breakSubmit(r, 'stt', secondSubmit(error));             
+      233 +      const out = await startRun(r, IDEA_QUOTED, NO_REVIEW_OPT
+          +S);                                                           
+      234 +      expect(out).toMatchObject({ status: 'failed', next: 'res
+          +ume' });                                                      
+      235 +      await open();                                           
+      236 +      expect((await resumeRun(rt!, out.runId)).status).toBe('d
+          +one');                                                        
+      237 +      expect(await rows(out.runId, 'video')).toHaveLength(1); 
+      238 +      expect((await rows(out.runId, 'verify_clip_audio')).map(
+          +(x) => [x.attempt, x.status])).toEqual([                      
+      239 +        [1, 'done'],                                          
+      240 +      ]);                                                     
+      241 +    },                                                        
+      242 +    30_000,                                                   
+      243 +  );                                                          
+     … +34 lines (ctrl+o to expand)
+
+⏺ Two test failures: an old test needs to count the second STT job, and my new
+  test exposed a real flaw where a lost reply at this optional check would force
+  a --retry on an unrelated failure. Fixing both. · summary
+
+⏺ Bash(cd /Users/mykolakovalchuk/Documents/test_tasks/holywater/app_folder
+      python3 - <<'E'…)
+  ⎿  Updated src/workflow/runs.ts +3 -1
+      77    return null;
+      78  }
+      79 
+      80 +/** A lost clip check stops nothing (the shot is silent), so it
+         + must not make a resume need `--retry`. */                     
+      81  async function hasUnconfirmed(rt: Runtime, runId: string): Prom
+          ise<boolean> {
+      81 -  return (await rt.jobs.listByRun(runId)).some((r) => r.status 
+         -=== 'unconfirmed');                                            
+      82 +  const rows = await rt.jobs.listByRun(runId);                 
+      83 +  return rows.some((r) => r.status === 'unconfirmed' && r.stage
+         + !== 'verify_clip_audio');                                     
+      84  }
+      85 
+      86  async function failedOutcome(
+  ⎿  Updated test/resume-failed.test.ts +2 -1
+      338        expect(second.accepted).toBe(0);
+      339 
+      340        expect((await resumeRun(rt!, out.runId, { retry: true })
+           ).status).toBe('done');
+      341 -      expect(second.accepted).toBe(1);                        
+      341 +      // One submit of the lost job; for STT also the clip che
+          +ck, which had not run yet.                                    
+      342 +      expect(second.accepted).toBe(kind === 'stt' ? 2 : 1);   
+      343        const stage = kind === 'stt' ? 'verify_audio' : kind;
+      344        const [row] = await rows(out.runId, stage);
+      345        expect(row).toMatchObject({ attempt: 1, status: 'done' }
+           );
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Code is green: 254 tests plus smoke. The new mix on your real clip matches the
+  preview you approved to within 0.1 dB. Now the ADR and the docs.
+
+⏺ Bash(cd /Users/mykolakovalchuk/Documents/test_tasks/holywater/app_folder
+      cat > docs/adr/0016-clip-sound-under-the-voiceover.md <<'E'…)
+  ⎿  Updated .claude/skills/add-model-adapter/SKILL.md +2 -1
+      34  ## Hard rules (CLAUDE.md)
+      35 
+      36  - STT requests carry the audio URL and fixed settings only: nev
+          er the line, no `prompt`, `context` or `keyterms`. Language set
+          , audio-event tags off. `test/providers.test.ts` checks this fo
+          r every STT spec.
+      37 -- Video: turn audio off if the schema has a switch (`generate_a
+         -udio: false`). If it has none, say so in the doc comment; `asse
+         -mble` drops it anyway.                                         
+      37 +- Video: turn audio on if the schema has a switch (`generate_au
+         +dio: true`, ADR 0016). If it has none, say so in the doc commen
+         +t.                                                             
+      38 +- A video mock must also honour `ctx.clipSpeech` and `ctx.silen
+         +tClip`.                                                        
+      39  - Model IDs and settings are config, never hard-coded in a stag
+          e.
+      40 
+      41  ## LLM models
+  ⎿  Updated .claude/skills/add-pipeline-stage/SKILL.md +1
+      34  - `faults.failJobs[endpointId] = [n]`: the n-th job to that end
+          point fails.
+      35  - `faults.speech['n'] = 'drop' | 'swap' | 'add'`: the n-th TTS
+          take speaks a changed line.
+      36  - `faults.wrongAspect[endpointId] = [n]`: the n-th clip is 16:9
+          .
+      37 +- `faults.clipSpeech[endpointId]['n'] = 'words'`: words can be 
+         +heard in the n-th clip. `faults.silentClip[endpointId] = [n]`: 
+         +the n-th clip has no audio track.                              
+      38  Indices count across the mock folder, so use a fresh temp dir p
+          er test. Assert on `generation_jobs` rows (`rt.jobs.listByRun`)
+           and `verify_decisions`, not on logs. If the change touches res
+          ume, extend `test/crash-resume.test.ts`.
+      39 
+      40  ## Then
+  ⎿  Updated .claude/skills/run-evals-and-paid-checks/SKILL.md +1 -1
+      17  | Command | Spends |
+      18  | --- | --- |
+      19  | `pnpm acceptance:stt` | TTS of ~8 short texts, STT ×2 models
+          |
+      20 -| `pnpm generate "<idea>"` (360p) | LLM + TTS + STT + 8–30 s of
+         - video |                                                       
+      20 +| `pnpm generate "<idea>"` (360p) | LLM + TTS + STT (the take, 
+         +and each clip) + 8–30 s of video |                             
+      21  | `pnpm generate --resolution 1080p "<idea>"` | same at 1080p |
+      22  | `pnpm eval --label <name>` (8 ideas, 360p) | 8 full runs |
+      23  | `pnpm eval --script-only --label <name>` | 8 LLM calls |
+  ⎿  Updated CLAUDE.md +7 -4
+      47  | `plan_shots` | Sizes the video to the verified voiceover: 1–2
+           shots | [0007](docs/adr/0007-voiceover-separate-tts.md) |
+      48  | `video` | Text-to-video per shot, nested per-shot workflow vi
+          a `.foreach()` | [0005](docs/adr/0005-video-provider-fal.md), [
+          0006](docs/adr/0006-video-models.md) |
+      49  | `qc_video` | Probe each shot: length, 9:16, streams | [0012](
+          docs/adr/0012-assembly-ffmpeg-cli.md) |
+      50 -| `assemble` | Re-encode and join shots, replace audio with the
+         - verified take, burn in subtitles | [0012](docs/adr/0012-assemb
+         -ly-ffmpeg-cli.md), [0013](docs/adr/0013-final-probe-check-and-s
+         -ubtitles.md) |                                                 
+      50 +| `verify_clip_audio` | STT on each accepted clip's own audio: 
+         +any word, or no verdict, leaves that clip's sound out | [0016](
+         +docs/adr/0016-clip-sound-under-the-voiceover.md) |             
+      51 +| `assemble` | Re-encode and join shots, mix the verified take 
+         +over the clips' own sound, burn in subtitles | [0012](docs/adr/
+         +0012-assembly-ffmpeg-cli.md), [0013](docs/adr/0013-final-probe-
+         +check-and-subtitles.md), [0016](docs/adr/0016-clip-sound-under-
+         +the-voiceover.md) |                                            
+      52  | `qc_final` | Probe the final file only | [0013](docs/adr/0013
+          -final-probe-check-and-subtitles.md) |
+      53 
+      54  Fixed facts the stages depend on:
+     ...
+      62  The word-for-word guarantee:
+      63  - No LLM picks or rewrites the line.
+      64  - `script` replaces a quoted line with `[LINE]` before the LLM
+          call. With no quotes the whole idea is the line, and the LLM se
+          es it ([ADR 0014](docs/adr/0014-llm-sees-an-idea-without-quotes
+          .md)). In both cases `script` fails the attempt if the output c
+          ontains the line's text.
+      64 -- Video prompts never contain the line and ask for no dialogue.
+         - Video requests turn audio off where the model allows it, and `
+         -assemble` always drops the video's own audio, so the voiceover 
+         -is the only audio input.                                       
+      65 +- Video prompts never contain the line, and ask for no dialogue
+         + and for ambient sound only.                                   
+      66 +- `assemble` uses a clip's own sound only if `verify_clip_audio
+         +` got an STT answer with no words in it. No verdict means no so
+         +und. It never regenerates a clip, and with no sound to use, the
+         + voiceover is the only audio input.                            
+      67 +- Sound levels are config (`VOICE_LUFS`, `BACKGROUND_LUFS`, `BA
+         +CKGROUND_DUCK_DB`).                                            
+      68  - The STT request never contains the line: no prompt, context o
+          r keyword list. Language is set to English, audio-event tags ar
+          e off, and the normaliser drops any non-word token.
+      69  - Subtitle text comes from the input line, never the transcript
+          . Timing comes from the verified take's STT word timings, match
+          ed with the same word diff `verify_audio` uses.
+      70  - A take approved by a human is labelled "human-verified", neve
+          r "STT-verified".
+     ...
+      122  - `pnpm review <runId>` — shows the word diff and the take's p
+           ath, then resumes with `approve`, `regenerate` or `fail` and a
+           n optional note.
+      123  - `pnpm resume <runId>` — restarts an interrupted run, or re-r
+           uns a failed one from the failed step. `--retry` gives a loop
+           that used up its tries a new set, and resubmits an `unconfirme
+           d` job. It waits up to ~15 s for the run lease to expire, and
+           explains why.
+      124  - `pnpm eval` — runs the eval set (6–8 ideas) unattended.
+      122 -- `pnpm smoke` — offline check: FFmpeg runs and has the `subti
+          -tles` filter, makes test media, runs `assemble` and `qc_final`
+          -, burns a test subtitle and checks the mux. CI runs it with no
+          - FFmpeg setup step.                                           
+      125 +- `pnpm smoke` — offline check: FFmpeg runs and has the `subti
+          +tles` filter, makes test media, runs `assemble` and `qc_final`
+          +, burns a test subtitle and checks the mix. CI runs it with no
+          + FFmpeg setup step.                                           
+      126  - `pnpm eval:compare <a.md> <b.md>` — compares two eval report
+           s, recomputed from the database.
+      127  - `pnpm acceptance:stt` — the STT acceptance check (paid, cent
+           s).
+      128  - `pnpm check` — typecheck, lint, tests and smoke. Run it befo
+           re every commit.
+     ...
+      133 
+      134  - Unit tests mock the provider interfaces, with no network. Ea
+           ch model gets one mock next to its mapper.
+      135  - A test kills a run mid-step and resumes it. Write it before
+           building any stage on the workflow.
+      133 -- Tests assert that a quoted line never reaches the LLM, that 
+          -no line reaches a video prompt, and that no line appears in th
+          -e STT request.                                                
+      136 +- Tests assert that a quoted line never reaches the LLM, that 
+          +no line reaches a video prompt, that no line appears in an STT
+          + request, and that the sound of a clip with words never reache
+          +s the final video.                                            
+      137  - Normaliser cases: digits against words ("25" and "twenty-fiv
+           e"), casing, punctuation, names, apostrophes, brackets.
+      138  - A bug fix starts with a test that fails on the old code.
+      139  - An acceptance check runs TTS on a test line with one word re
+           moved or swapped and checks it against the original. Any pass
+           blocks the STT choice. The STT fallback is tested the same way
+           .
+  ⎿  Updated README.md +2 -2
+      3  A proof-of-concept video generator. It takes a 1–3 sentence idea
+          and makes one 8–30 s vertical (9:16) video of 1–2 shots, in whi
+         ch a line from the idea is spoken word for word.
+      4 
+      5  - The text in double quotes is the spoken line. With no quotes,
+         the whole idea is spoken.
+      6 -- The line is a TTS voiceover, checked word for word by speech-t
+        -o-text before any video is generated. The shots are text-to-vide
+        -o, sized to the voiceover. FFmpeg joins them, swaps in the verif
+        -ied voiceover and burns in the line as subtitles.               
+      6 +- The line is a TTS voiceover, checked word for word by speech-t
+        +o-text before any video is generated. The shots are text-to-vide
+        +o, sized to the voiceover. FFmpeg joins them, mixes the verified
+        + voiceover over the clips' own sound (left out if speech-to-text
+        + hears words in it) and burns in the line as subtitles.         
+      7  - Every paid call is recorded with its status and latency, and a
+          killed run resumes without paying twice.
+      8 
+      9  How it is built: [docs/architecture.md](docs/architecture.md). W
+         hy: [docs/adr/](docs/adr/). Shortcuts: [docs/cut-corners.md](doc
+         s/cut-corners.md).
+     ...
+      26  | `FAL_KEY` | video (Gemini Omni Flash 1.2), TTS (MiniMax Speec
+          h-02 HD) and STT (ElevenLabs Scribe), all through fal |
+      27  | `LLM_API_KEY` | the script LLM: an Anthropic key for the defa
+          ult Claude Haiku 5.5, or the key of the provider in `LLM_MODEL`
+           |
+      28 
+      29 -Every other setting has a default; see [.env.example](.env.exam
+         -ple).                                                          
+      29 +Every other setting has a default; see [.env.example](.env.exam
+         +ple). The sound levels of the mix are there too (`VOICE_LUFS`, 
+         +`BACKGROUND_LUFS`, `BACKGROUND_DUCK_DB`).                      
+      30 
+      31  ## Make a video
+      32 
+  ⎿  … +8 files changed
+     docs/adr/0006-video-models.md
+     docs/adr/0007-voiceover-separate-tts.md
+     docs/adr/0013-final-probe-check-and-subtitles.md
+     +5 more
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Bash(cd /Users/mykolakovalchuk/Documents/test_tasks/holywater/app_folder; grep
+      -n "class" src/core/errors.ts; for i in $(seq 1 50); do pgrep -f "vitest
+      run test/" >/…)
+  ⎿  Updated src/workflow/steps/assemble.ts +1 -1
+      46        }
+      47        const finalPath = runPaths.final(ctx.runDir);
+      48        await assembleFinal({
+      49 -        shots: shots.map((s) => ({ path: s.file, durationS: s.p
+         -lannedS, useSound: true })),                                   
+      49 +        shots: shots.map((s) => ({ path: s.file, durationS: s.p
+         +lannedS, useSound: s.useSound })),                             
+      50          voicePath: take.audioPath,
+      51          voiceDurationS: take.durationS,
+      52          leadInS: timeline.leadInS,
+
+⏺ Background command "cd
+  /Users/mykolakovalchuk/Documents/test_tasks/holywater/app_folder # mutation
+  checks: each guard removed must fail a test mut(){ cp "$1"
+  /private/tmp/claude-501/-Users-mykolakovalchuk-Documents-test-tasks-holywater-
+  app-folder/aeb44df1-4199-4ef5-971b-1faa15682ca7/scratchpad/mut.bak; perl -0pi
+  -e "$2" "$1"; git diff --quiet "$1"; cmp -s "$1"
+  /private/tmp/claude-501/-Users-mykolakovalchuk-Documents-test-tasks-holywater-
+  app-folder/aeb44df1-4199-4ef5-971b-1faa15682ca7/scratchpad/ ... [592
+  characters truncated] ... src/workflow/steps/assemble.ts 's/useSound:
+  s\.useSound/useSound: true/' test/pipeline.test.ts echo no-duck; mut
+  src/media/assemble.ts 's/pow\(10,-/pow(1,-/' test/assemble.test.ts corepack
+  pnpm -s lint 2>&1 | tail -2; corepack pnpm -s typecheck && git diff --stat |
+  tail -40" completed (exit code 0)
+
+⏺ Four guards are confirmed by tests that fail when each is removed; I'm adding
+  tests for the two "no verdict" cases still missing, then running the full
+  check. · summary
+
+⏺ Bash(cd /Users/mykolakovalchuk/Documents/test_tasks/holywater/app_folder
+      python3 - <<'E'…)  ⎿  Updated docs/cut-corners.md +1 -1
+      30  | – | No human review of the script or of failed shots; the voi
+          ceover review (after the verify cap) is CLI-only, with no revie
+          w UI | High | L | | | [0009](adr/0009-human-review-after-verify
+          -cap.md) |
+      31  | – | No VLM check of shots: `qc_video` checks only length, 9:1
+          6 and the streams | High | M | A paid call per shot and a judge
+           prompt to tune, for a check nobody has calibrated yet. A perso
+          n watches the final videos before they are shared | A VLM score
+          s a few frames per shot against the shot prompt. A low score re
+          generates that shot, and the scores go in the eval report | |
+      32  | – | No moderation of the input idea | High | M | One user wri
+          ting their own ideas. The LLM and video providers still apply t
+          heir own safety filters | A moderation stage before any paid ca
+          ll: a classifier or LLM checks the idea and the generated promp
+          ts, stops on a policy hit and logs it | |
+      33 -| – | A clip's sound is checked for words only, and is used who
+         -le or not at all | Medium | M | | | [0016](adr/0016-clip-sound-
+         -under-the-voiceover.md) |                                      
+      33  | – | Small eval set (6–8 ideas) | Medium | L | Cost and time |
+           A versioned set of 50+ ideas, regression runs in CI, a human r
+          ating panel | |
+      34 +| – | A clip's sound is checked for words only, and is used who
+         +le or not at all | Medium | M | | | [0016](adr/0016-clip-sound-
+         +under-the-voiceover.md) |                                      
+      35  | – | One fixed strictness for the STT check: the normalised tr
+          anscript must match the line exactly | Medium | S | The task re
+          quires the line word for word, and one fixed rule is the simple
+          st to build and test | Strictness set in config, per project or
+           per line: for example exact, ignore filler words, or allow up
+          to N word edits. Each level is compared in the eval report by i
+          ts false-failure and false-pass rates | |
+      36 
+      37  ### Infrastructure and operations
+  ⎿  Updated test/resume-failed.test.ts +22
+      254      expect((await rows(out.runId, 'verify_clip_audio')).map((x
+           ) => x.status)).toEqual([status]);
+      255    });
+      256 
+      257 +  it.each([                                                   
+      258 +    ['a job that never ends', { status: async () => 'pending' 
+          +}, 'submitted'],                                              
+      259 +    [                                                         
+      260 +      'an answer that cannot be read',                        
+      261 +      {                                                       
+      262 +        result: async () => {                                 
+      263 +          throw new Error('invalid output');                  
+      264 +        },                                                    
+      265 +      },                                                      
+      266 +      'submitted',                                            
+      267 +    ],                                                        
+      268 +  ] as const)('%s at the clip check only leaves the sound out'
+          +, async (_, broken, status) => {                              
+      269 +    const r = await open({ env: { STT_TIMEOUT_MS: '300' } }); 
+      270 +    const providers = r.deps.providers as unknown as Record<st
+          +ring, (m: string) => Record<string, unknown>>;                
+      271 +    const original = providers.stt!.bind(providers);          
+      272 +    let n = 0;                                                
+      273 +    providers.stt = (model) => (++n >= 2 ? { ...original(model
+          +), ...broken } : original(model));                            
+      274 +    const out = await startRun(r, IDEA_QUOTED, NO_REVIEW_OPTS)
+          +;                                                             
+      275 +    expect(out.status).toBe('done');                          
+      276 +    expect((await rows(out.runId, 'verify_clip_audio')).map((x
+          +) => x.status)).toEqual([status]);                            
+      277 +  });                                                         
+      278 +                                                              
+      279    it('a lost reply at the clip check does not block a plain re
+           sume after another failure', async () => {
+      280      const r = await open({ env: { SHOT_CONCURRENCY: '1' } });
+      281      let n = 0;
+
+⏺ I wrote ADR 0016, implemented all five steps and added the sound-level
+  settings. pnpm check passes: typecheck, lint, 256 tests and smoke. Nothing is
+  committed, and I made no paid calls.
+
+  What changed
+
+  1. Mix: assemble.ts (src/media/assemble.ts) puts the voice over the clip's own
+     sound, with fades at the shot edges and a limiter. On your real clip the
+     new code matches the preview to within 0.1 dB.
+  2. Prompt: it now asks for ambient sound only, with no voices, narration,
+     singing or music.
+  3. Guard: a new step, verify_clip_audio in shots.ts
+     (src/workflow/steps/shots.ts), runs STT on each accepted clip. If it hears
+     any word or gets no verdict, that clip's sound is left out. It never
+     regenerates a video.
+  4. Seedance: generate_audio is now true.
+  5. Docs and tests: ADR 0016 (docs/adr/0016-clip-sound-under-the-voiceover.md)
+     partly supersedes 0006, 0007 and 0013, where only the Status line changed.
+     I updated the other docs and skills to match. I also removed four key parts
+     one at a time, including the word check, and tests failed each time.
+
+  Sound levels in .env
+
+  ┌────────────────────┬─────────┬───────────────────────────────────────────┐
+  │        Key         │ Default │                  Meaning                  │
+  ├────────────────────┼─────────┼───────────────────────────────────────────┤
+  │ VOICE_LUFS         │ -16     │ loudness of the voiceover                 │
+  ├────────────────────┼─────────┼───────────────────────────────────────────┤
+  │ BACKGROUND_LUFS    │ -24     │ loudness of the clip's sound when nobody  │
+  │                    │         │ speaks                                    │
+  ├────────────────────┼─────────┼───────────────────────────────────────────┤
+  │ BACKGROUND_DUCK_DB │ 14      │ how much lower that sound is under the    │
+  │                    │         │ voice                                     │
+  └────────────────────┴─────────┴───────────────────────────────────────────┘
+
+  The default of 14 comes from measuring the preview (13.6 dB on average). An
+  invalid value stops the command with exit code 2.
+
+  A run keeps the levels it started with. To try new levels on the same video,
+  run the same idea with --reuse-generations, which reuses the finished paid
+  jobs.
+
+  Before you rely on it
+
+  - Not tested on real fal: fal's schema doesn't say whether Scribe accepts an
+    mp4 URL. If it refuses, the run still finishes, but without background
+    sound. Look for verify_clip_audio in the log of your next run.
+  - Your first run: --reuse-generations can't remix it for free, because the
+    video prompt changed. I made a remix with the new code for you to listen to
+    (the original final.mp4 is untouched):
+    /private/tmp/claude-501/-Users-mykolakovalchuk-Documents-test-tasks-holywate
+    r-app-folder/aeb44df1-4199-4ef5-971b-1faa15682ca7/scratchpad/remix-new-code.
+    mp4
+  - Not detected: music, and speech too faint for STT. Listen to the two final
+    videos yourself.
+  - Older unfinished runs: a run started before this change can't be resumed.
+    Your only run is already done, so this doesn't affect you now.
+
+  Next step
+
+  Run one cheap 360p video to settle the Scribe question. It pays for the script
+  LLM, TTS, two STT calls and at least 8 s of video:
+
+  corepack pnpm generate 'A lighthouse keeper looks at the storm and says "The
+  light stays on tonight."'
+
+  Shall I commit this to feat/pipeline-build?
+
+❯ <ide_opened_file>The user opened the file /Users/mykolakovalchuk/Documents/te
+  st_tasks/holywater/app_folder/src/eval/report.ts in the IDE. This may or may
+  not be related to the current task.</ide_opened_file>
+
+❯ i have one generation in runs folder
+  can i chack your changes with it?
+  because i have original video, with original audio and voice audio
+
+⏺ Yes. Your run has everything the mix needs: the clip with its original audio,
+  the voice take and its timings. I'll write a throwaway script outside the repo
+  that puts that run through the real new code, then try the free part here.
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Yes, you can. I ran your existing generation through the new mixing code and
+  the final checks, at no cost. Your runs/ folder is unchanged (the database and
+  final.mp4 have the same checksums).
+
+  ┌────────────────┬────────────────────────┬──────────────────┐
+  │                │ While the voice speaks │ After the voice  │
+  ├────────────────┼────────────────────────┼──────────────────┤
+  │ Your final.mp4 │ -20.4 dB               │ -91 dB (silence) │
+  ├────────────────┼────────────────────────┼──────────────────┤
+  │ New mix        │ -20.3 dB               │ -25 dB           │
+  └────────────────┴────────────────────────┴──────────────────┘
+
+  All 7 qc_final checks pass.
+
+  1. Listen to it (free)
+
+  open '/private/tmp/claude-501/-Users-mykolakovalchuk-Documents-test-tasks-holy
+  water-app-folder/aeb44df1-4199-4ef5-971b-1faa15682ca7/scratchpad/check-run/fin
+  al.mp4'
+
+  2. Try other levels (free)
+
+  Change the levels in .env, or set them for one command, then open the same
+  file again:
+  BACKGROUND_LUFS=-30 BACKGROUND_DUCK_DB=10 node
+  --disable-warning=ExperimentalWarning
+  '/private/tmp/claude-501/-Users-mykolakovalchuk-Documents-test-tasks-holywater
+  -app-folder/aeb44df1-4199-4ef5-971b-1faa15682ca7/scratchpad/check-run.ts'
+  6c72a620-be5d-4be8-aaee-c000a5e6d3d5
+  Run it from the repo root. I tried -34 LUFS and the background came out at
+  -34.9 dB, so the setting works.
+
+  This mode always uses the clip's sound, because it skips the speech check.
+
+  3. Test the speech check for real (one paid STT call, cents)
+
+  Add --stt to the end:
+  node --disable-warning=ExperimentalWarning
+  '/private/tmp/claude-501/-Users-mykolakovalchuk-Documents-test-tasks-holywater
+  -app-folder/aeb44df1-4199-4ef5-971b-1faa15682ca7/scratchpad/check-run.ts'
+  6c72a620-be5d-4be8-aaee-c000a5e6d3d5 --stt
+  This settles whether Scribe accepts an mp4 URL without paying for a new video.
+  Your clip is still available on fal. I haven't run it because it spends
+  money. I did run the same step offline with fake words in the clip, and it
+  left the sound out as intended.
+
+  How to read the result:
+  - done, transcript="", sound used: true: it works, and your clip has no
+    speech.
+  - done with words, sound used: false: Scribe accepts mp4, but it heard
+    something. Listen to whether that is real speech.
+  - failed or not_submitted: Scribe probably refuses mp4. Send me the error and
+    I'll send the audio as its own file instead.
+
+  If you run it twice after a done, the second run reuses the stored answer and
+  costs nothing.
+
+  What this run can't test
+
+  The new video prompt (ambient sound only) needs a new generation, because your
+  clip was made with the old one. Seedance's audio also needs its own run.
+
+  Also, your changes are now staged in git, and that includes
+  .vscode/settings.json. If you don't want it in the commit, run git restore
+  --staged .vscode.
+
+❯ i want tun it by myself and get new final video in runs
+  i dont want some hidden files
+  delete tham and give me the command
+
+⏺ I'll look at what I created first. Then I'll test a command that needs no
+  extra file on a copy, and delete everything.
+
+  Ran 2 shell commands (ctrl+o to expand)
+
+⏺ I deleted every file I made outside the repo: scripts, test videos, database
+  copies and logs. The earlier links to them no longer work.
+
+  The command (free, no extra files)
+
+  It uses your original clip, voice take and subtitles. Paste it into a terminal
+  in the repo root:
+
+  RUN=runs/6c72a620-be5d-4be8-aaee-c000a5e6d3d5 node
+  --disable-warning=ExperimentalWarning --input-type=module -e '
+  import { loadDotEnv, loadConfig, runSettingsFrom } from
+  "./src/config/config.ts";
+  import { assembleFinal, probeMedia } from "./src/media/index.ts";
+  import { planTimeline } from "./src/workflow/steps/shots.ts";
+  loadDotEnv();
+  const s = runSettingsFrom(loadConfig(), { review: true, subtitles: true,
+  reuseGenerations: false });
+  const r = process.env.RUN, voicePath = r + "/audio/take-1.mp3", out = r +
+  "/final-with-sound.mp4";
+  const voiceDurationS = (await probeMedia(voicePath)).durationS;
+  const { leadInS, totalS } = planTimeline(voiceDurationS, s.timing);
+  await assembleFinal({ shots: [{ path: r + "/shots/shot-1-try-1.mp4",
+  durationS: totalS, useSound: true }],
+    voicePath, voiceDurationS, leadInS, totalS, levels: s.audio,
+    subtitlesPath: r + "/work/subtitles.ass", ...s.output, out });
+  console.log("done:", out, s.audio);
+  '
+
+  Then open the new video:
+
+  open runs/6c72a620-be5d-4be8-aaee-c000a5e6d3d5/final-with-sound.mp4
+
+  - Your old video stays: the new one is saved next to final.mp4, so you can
+    compare them.
+  - To change the sound: edit VOICE_LUFS, BACKGROUND_LUFS or BACKGROUND_DUCK_DB
+    in .env and run it again. It replaces only final-with-sound.mp4.
+  - Tested: I ran this same command on a copy of your run before deleting the
+    copy. The voice was at -20.3 dB and the background after it at -25.0 dB.
+
+  It tests the mix only. It skips the speech check, so listen for talking in the
+  background.
+
+  To test everything (paid)
+
+  This makes a new run with the new prompt, the real speech check and a new
+  runs/<new id>/final.mp4. It pays for the script LLM, TTS, two STT calls and 8
+  s of 360p video:
+
+  corepack pnpm generate 'A lighthouse keeper looks at the storm and says "The
+  light stays on tonight."'
+
+  Left alone
+
+  - Older test folders: your system temp folder has hw-* folders dated
+    15:27–18:27 today, from before this session's work, so I didn't delete them.
+  - .vscode/settings.json: it isn't mine, and it is still staged for commit.
+
+❯ <ide_opened_file>The user opened the file
+  /Users/mykolakovalchuk/Documents/test_tasks/holywater/app_folder/.env in the
+  IDE. This may or may not be related to the current task.</ide_opened_file>
+
+❯ background audio becomes more quiet only with voice
+  it sound should be consistent
+  BACKGROUND_DUCK_DB should be 0 by default
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ You're right that it dips: that was the 14 dB default. ADR 0016 isn't
+  committed yet, so I can correct it in place. I'll start with a test that fails
+  on the current default.
+
+⏺ Bash(cd /Users/mykolakovalchuk/Documents/test_tasks/holywater/app_folder
+      python3 - <<'E'…)
+  ⎿  Updated .env.example +2 -2
+      30 
+      31  # Assemble: sound levels of the final mix. They apply to new ru
+          ns: a run keeps the ones it started with.
+      32  # VOICE_LUFS=-16            # loudness of the voiceover
+      33 -# BACKGROUND_LUFS=-24       # loudness of the clips' own sound 
+         -while nobody speaks; lower is quieter                          
+      34 -# BACKGROUND_DUCK_DB=14     # how much lower that sound is whil
+         -e the voice speaks; 0 turns this off                           
+      33 +# BACKGROUND_LUFS=-24       # loudness of the clips' own sound;
+         + lower is quieter                                              
+      34 +# BACKGROUND_DUCK_DB=0      # how much lower that sound is whil
+         +e the voice speaks; 0 keeps it the same                        
+      35 
+      36  # Storage and media.
+      37  # RUNS_DIR=runs             # media in runs/<runId>/, state in
+          runs/mastra.db
+  ⎿  Updated docs/adr/0016-clip-sound-under-the-voiceover.md +4 -3
+      12  What speaks against using it: the clip's audio comes from a mod
+          el that nobody checks, `verify_audio` runs before any video exi
+          sts, and nothing listens to the final file. A character who mum
+          bles in the clip would add words that are not in the line.
+      13  ## Decision
+      14  **`assemble` mixes each clip's own sound under the verified voi
+          ceover.**
+      15 -- The voice is at −16 LUFS, as before. The background is at −24
+         - LUFS while nobody speaks, and 14 dB lower while the voice spea
+         -ks. The three levels are config: `VOICE_LUFS`, `BACKGROUND_LUFS
+         -` and `BACKGROUND_DUCK_DB`.                                    
+      16 -- The ducking follows the known start and end of the take, not 
+         -a compressor, so the configured number is the real one.        
+      15 +- The voice is at −16 LUFS, as before. The background is at −24
+         + LUFS, and keeps that level while the voice speaks: a backgroun
+         +d that dips with every line sounds wrong. The levels are config
+         +: `VOICE_LUFS` and `BACKGROUND_LUFS`. `BACKGROUND_DUCK_DB` lowe
+         +rs the background under the voice, and is 0 by default.        
+      16 +- Ducking, when it is on, follows the known start and end of th
+         +e take, not a compressor, so the configured number is the real 
+         +one.                                                           
+      17  - The background fades at both ends of every shot. A limiter ca
+          tches the peaks of the sum.
+      18 
+      19  **A clip's sound is used only if STT heard no words in it.** A
+          new step, `verify_clip_audio`, runs once per shot, after `qc_vi
+          deo` accepted the clip.
+     ...
+      30  - Regenerate a clip that has words: rejected. It pays for a who
+          le shot to fix its sound.
+      31  - Remove the voice from the clip with a source-separation model
+          : rejected. Another paid model, and what it leaves behind would
+           need the same check.
+      32  - A music or ambience track from a library or a model: rejected
+          . It is another source to license or pay for, and it does not m
+          atch the picture.
+      33 +- Ducking on by default (14 dB was tried): rejected after liste
+         +ning. The background is heard to drop and come back.           
+      34  - A sidechain compressor for the ducking: rejected. How far it
+          lowers the background depends on the voice, and it rises in eve
+          ry pause between words.
+      35  ## Consequences
+      36  - Easier: the scene can be heard, and the levels can be tuned i
+          n `.env`. With `--reuse-generations` a video is remixed without
+           new paid jobs.
+      37  - Easier: with no sound to use, `assemble` builds the same voic
+          eover-only file as before.
+      38  - Harder: one more STT call per shot, and one more stage in the
+           workflow.
+      39  - Harder: the voiceover is no longer the only audio input. What
+           keeps other words out is `verify_clip_audio`, the prompt and t
+          he tests of the mix, instead of the absence of any other input.
+      39 -- Risk: STT misses faint or unclear speech, and the words reach
+         - the video. Mitigation: the prompt, the ducking, and a person l
+         -istens to the final videos before they are shared.             
+      40 +- Risk: STT misses faint or unclear speech, and the words reach
+         + the video. Mitigation: the prompt, the 8 LU between voice and 
+         +background, and a person listens to the final videos before the
+         +y are shared.                                                  
+      41  - Risk: STT "hears" words in plain noise, above all Whisper, an
+          d a good sound is lost. Accepted: it fails to the safe side, an
+          d the log says what was heard.
+      42  - Risk: fal's schemas promise mp4 input for Whisper, but not fo
+          r Scribe, and a real call is untested. Mitigation: a refusal on
+          ly leaves the sound out, and the log says so. If Scribe refuses
+          , the step needs the audio as its own file.
+      43  - Risk: music, or a sound that does not fit, is not detected. A
+          ccepted for the PoC.
+  ⎿  Updated docs/architecture.md +1 -1
+      135 
+      136  One FFmpeg pass ([`src/media/assemble.ts`](../src/media/assemb
+           le.ts)): each shot is re-encoded, scaled and cropped to 1080×1
+           920 at 30 fps, padded by cloning its last frame if it runs sho
+           rt, and cut to its planned length; the shots are joined with t
+           he concat filter; the verified take is loudness-normalised (EB
+           U R128), delayed by the lead-in and padded with silence to the
+            end. Output `AssembledSchema`.
+      137 
+      138 -Under it goes the sound of every shot with `useSound` ([ADR 00
+          -16](adr/0016-clip-sound-under-the-voiceover.md)): loudness-nor
+          -malised, cut to the planned length, faded over 0.2 s at both e
+          -nds, joined, and lowered while the voice speaks, with a 0.2 s 
+          -ramp on each side. A shot without it is silent there. If no sh
+          -ot has it, the take is the only audio mapped. Levels: `VOICE_L
+          -UFS`, `BACKGROUND_LUFS` and `BACKGROUND_DUCK_DB`, frozen into 
+          -the run's settings like the rest, so a change applies to new r
+          -uns. To remix a finished video, run the same idea with `--reus
+          -e-generations`.                                               
+      138 +Under it goes the sound of every shot with `useSound` ([ADR 00
+          +16](adr/0016-clip-sound-under-the-voiceover.md)): loudness-nor
+          +malised, cut to the planned length, faded over 0.2 s at both e
+          +nds, and joined. `BACKGROUND_DUCK_DB` lowers it while the voic
+          +e speaks, with a 0.2 s ramp on each side; at the default 0 it 
+          +keeps its level. A shot without it is silent there. If no shot
+          + has it, the take is the only audio mapped. Levels: `VOICE_LUF
+          +S`, `BACKGROUND_LUFS` and `BACKGROUND_DUCK_DB`, frozen into th
+          +e run's settings like the rest, so a change applies to new run
+          +s. To remix a finished video, run the same idea with `--reuse-
+          +generations`.                                                 
+      139 
+      140  What `qc_final` checks, and subtitles on by default: [ADR 0013
+           ](adr/0013-final-probe-check-and-subtitles.md). Subtitle cues
+           ([`src/text/subtitle-timing.ts`](../src/text/subtitle-timing.t
+           s)) group the line's words into cues of at most 5 words or 26
+           characters, breaking at sentence ends and commas. The line's w
+           ords are matched to the transcript's words with the same align
+           ment `verify_audio` uses; a word with no timing shares the gap
+            between its neighbours. The ASS file goes to `work/subtitles.
+           ass`.
+      141 
+  ⎿  Updated src/cli/smoke.ts +3 -3
+      24   * pnpm smoke: an offline check that needs no keys and no netwo
+          rk (ADR 0012, ADR 0013).
+      25   * 1. FFmpeg runs and has the subtitles filter.
+      26   * 2. The whole pipeline runs on mock providers and passes qc_f
+          inal.
+      27 - * 3. The mix: the voiceover at its level, over the clips' own 
+         -tone at its level, lower while the voice speaks.               
+      27 + * 3. The mix: the voiceover at its level, over the clips' own 
+         +tone at its level, the same under the voice.                   
+      28   * 4. A test subtitle is burned in and visible.
+      29   * 5. qc_final catches a final file whose audio is cut short.
+      30   */
+     ...
+      111      );
+      112      const duck = bg - bgUnderVoice;
+      113      check(
+      114 -      "the clips' own sound is lower under the voice",        
+      114 +      "the clips' own sound keeps its level under the voice", 
+      115        Math.abs(duck - config.BACKGROUND_DUCK_DB) < 2,
+      116 -      `${duck.toFixed(1)} dB lower`,                          
+      116 +      `${bgUnderVoice} dB under it, ${bg} dB after it`,       
+      117      );
+      118 
+      119      // 4. Subtitle burn-in on a black clip.
+  ⎿  Updated src/config/config.ts +1 -1
+      64    // Assemble: sound levels of the mix (ADR 0016). The LUFS ran
+          ge is what FFmpeg's loudnorm takes.
+      65    VOICE_LUFS: level(-16),
+      66    BACKGROUND_LUFS: level(-24),
+      67 -  BACKGROUND_DUCK_DB: z.coerce.number().min(0).max(60).default(
+         -14),                                                           
+      67 +  BACKGROUND_DUCK_DB: z.coerce.number().min(0).max(60).default(
+         +0),                                                            
+      68 
+      69    // Timeouts, in milliseconds.
+      70    LLM_TIMEOUT_MS: int(60_000),
+  ⎿  … +2 files changed
+     src/media/assemble.ts
+     test/assemble.test.ts
+  ⎿  (timeout 8m 20s)
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Fixed: BACKGROUND_DUCK_DB is now 0 by default, and the background keeps the
+  same level while the voice speaks.
+
+  I wrote a test first. It failed on the old default (a 14 dB drop) and passes
+  now. pnpm check passes with 257 tests plus smoke.
+
+  I also measured it on your real clip, comparing the background in the mix with
+  the original sound:
+
+  ┌───────┬──────────┬───────────────┬───────────────────────┬─────────┐
+  │ Time  │  Voice   │ Original clip │ Background in the mix │ Change  │
+  ├───────┼──────────┼───────────────┼───────────────────────┼─────────┤
+  │ 0.8 s │ speaking │ -28.4 dB      │ -33.8 dB              │ -5.4 dB │
+  ├───────┼──────────┼───────────────┼───────────────────────┼─────────┤
+  │ 1.8 s │ speaking │ -16.4 dB      │ -22.0 dB              │ -5.6 dB │
+  ├───────┼──────────┼───────────────┼───────────────────────┼─────────┤
+  │ 2.3 s │ speaking │ -17.8 dB      │ -23.5 dB              │ -5.7 dB │
+  ├───────┼──────────┼───────────────┼───────────────────────┼─────────┤
+  │ 3.0 s │ silent   │ -18.1 dB      │ -23.9 dB              │ -5.8 dB │
+  ├───────┼──────────┼───────────────┼───────────────────────┼─────────┤
+  │ 6.0 s │ silent   │ -17.4 dB      │ -23.2 dB              │ -5.8 dB │
+  └───────┴──────────┴───────────────┴───────────────────────┴─────────┘
+
+  Across all ten points I measured, the change stays between -5.4 and -5.8 dB,
+  with or without the voice.
+
+  You'll still hear a quieter first second. That is in the clip Gemini made: its
+  own sound starts about 10 dB lower and rises at around 1.3 s. I left it
+  alone, because evening it out would change the scene's natural sound.
+
+  Listen to it
+
+  Your .env doesn't set this key, so the new default applies. Run the same
+  command again (free). It replaces only final-with-sound.mp4:
+
+  RUN=runs/6c72a620-be5d-4be8-aaee-c000a5e6d3d5 node
+  --disable-warning=ExperimentalWarning --input-type=module -e '
+  import { loadDotEnv, loadConfig, runSettingsFrom } from
+  "./src/config/config.ts";
+  import { assembleFinal, probeMedia } from "./src/media/index.ts";
+  import { planTimeline } from "./src/workflow/steps/shots.ts";
+  loadDotEnv();
+  const s = runSettingsFrom(loadConfig(), { review: true, subtitles: true,
+  reuseGenerations: false });
+  const r = process.env.RUN, voicePath = r + "/audio/take-1.mp3", out = r +
+  "/final-with-sound.mp4";
+  const voiceDurationS = (await probeMedia(voicePath)).durationS;
+  const { leadInS, totalS } = planTimeline(voiceDurationS, s.timing);
+  await assembleFinal({ shots: [{ path: r + "/shots/shot-1-try-1.mp4",
+  durationS: totalS, useSound: true }],
+    voicePath, voiceDurationS, leadInS, totalS, levels: s.audio,
+    subtitlesPath: r + "/work/subtitles.ass", ...s.output, out });
+  console.log("done:", out, s.audio);
+  ' && open runs/6c72a620-be5d-4be8-aaee-c000a5e6d3d5/final-with-sound.mp4
+
+  Also changed
+
+  - Docs: .env.example, architecture.md (docs/architecture.md) and ADR 0016
+    (docs/adr/0016-clip-sound-under-the-voiceover.md). I edited the ADR directly
+    because it isn't committed yet. It now lists ducking by default as tried
+    and rejected after listening.
+  - Git: these edits are not staged, while the earlier ones are. Run git add -u
+    before you commit, or the commit will have the old default.
+  - Cleanup: I deleted my temporary measurement files and didn't touch runs/.
+
+❯ commit
+
+  Ran 1 shell command (ctrl+o to expand)
+
+⏺ Committed as 52f2ae0 on feat/pipeline-build (41 files). It includes ADR 0016
+  and the new BACKGROUND_DUCK_DB=0 default. pnpm check passed right before the
+  commit.
+
+  - Not pushed: the branch is 1 commit ahead of origin. Run git push when you're
+    ready.
+  - Left out: .vscode/settings.json is an unrelated Python editor setting. It's
+    still staged, so a plain git commit next time would include it. To unstage
+    it, run git restore --staged .vscode.
+  - Still untested on real fal: whether Scribe accepts the mp4 URL, and how
+    clips sound with the new prompt. If Scribe refuses, the next run still
+    finishes, but without background sound. Check its verify_clip_audio log
+    line.
+
+❯ <ide_opened_file>The user opened the file /Users/mykolakovalchuk/Documents/te
+  st_tasks/holywater/app_folder/.vscode/settings.json in the IDE. This may or
+  may not be related to the current task.</ide_opened_file>
+
+❯ add record to ai-logs
+
+⏺ Bash(cd /Users/mykolakovalchuk/Documents/test_tasks/holywater/app_folder; tail
+      -c1 docs/ai-log.md | xxd | head -1; tail -1 docs/ai-log.md | cut -c1-40
+      cat >> docs/ai…)
+  ⎿  Updated docs/ai-log.md +1
+      18  12. **LLM switching was overcomplicated.** I asked Claude for a
+          n easy way to test any LLM. It kept one key variable per vendor
+           (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, ...) and wrote code to
+           find the right name in Mastra's provider registry, including p
+          roviders with two names. It did not consider passing one key to
+           the router explicitly, which Mastra supports. → After it was b
+          uilt, tested and described in the first draft of ADR 0015, I pr
+          oposed one pair instead: `LLM_MODEL` and `LLM_API_KEY`. → Claud
+          e checked in the installed Mastra that an explicit key is used,
+           then removed the key lookup and rewrote ADR 0015 before its fi
+          rst commit. One key has its own risk, a resumed run sending it
+          to another vendor, so `resume` and `review` now refuse that.
+      19  13. **A submit could be paid for up to four times.** The AI set
+           `maxRetries: 0` on fal's client and wrote in the code that the
+           client's own retries were off, and in a report that it repeats
+           a submit only when no connection was made. It had only read th
+          e client. Queue calls override that setting, so a submit whose
+          reply was lost was sent up to 4 times: up to 4 paid jobs, one r
+          ow, and the run could still end as done. The tests missed it be
+          cause they replaced the client. The AI's later audit missed it
+          too, and listed about 45 items, most of them not real problems.
+           → I asked it to double-check the list and keep only what it co
+          uld prove. It then ran the real client against a faked network,
+           and the number of requests did not fit. In one of these probes
+           it set up the fake too late and sent 21 requests to the real f
+          al, with a dummy key, although I had ruled out network calls. →
+           A test of the real client was written first and failed. A subm
+          it is now one HTTP request, and the test blocks sockets. The AI
+           first corrected the old report in place. I stopped that, and a
+           [new report](reports/03-2026-11-30-audit-and-fal-submit-fix.md
+          ) has the correction.
+      20  14. **A fake cost feature.** The AI turned list prices from the
+           ADRs into cost estimates: price tables, `LLM_PRICES`, a databa
+          se column and report lines. No stage used them, and they were n
+          ever the billed amount. When I had them removed, it wrote a new
+           ADR that wrongly superseded three model decisions. → I asked w
+          hat the prices were for, then read the new ADR. → The feature a
+          nd that ADR are deleted, ADR 0015 is fixed, and `CLAUDE.md` has
+           a Scope section against unrequested features.
+      21 +15. **A mostly silent video passed every check.** The pipeline 
+         +dropped the clips' own audio and kept only the voiceover, as AD
+         +R 0007 said. In the first real run the line took 2 s of an 8 s 
+         +video, and after it there was digital silence. The tests could 
+         +not catch it: `pnpm smoke` checked that the clip audio was gone
+         +, and `qc_final` checks that an audio stream is long enough, no
+         +t that anything can be heard. The AI's fix then lowered the bac
+         +kground by 14 dB while the voice spoke. Its tests checked that 
+         +the drop was exactly 14 dB, not that it sounded right. → I list
+         +ened to the first video, and then to the first mix, where the b
+         +ackground dropped under the voice. → `assemble` now mixes the c
+         +lips' sound under the voiceover, and STT leaves out a clip with
+         + words in it ([ADR 0016](adr/0016-clip-sound-under-the-voiceove
+         +r.md)). I asked for the levels in config and for no drop by def
+         +ault. A test that failed on the old default now covers it.     
+
+⏺ I added entry 15, "A mostly silent video passed every check", to
+  docs/ai-log.md. It is not committed yet.
+
+  It covers both problems, in the log's format:
+  - What happened: the pipeline kept only the voiceover, so your first video was
+    silent after the 2 s line. The smoke test even checked that the clip audio
+    was gone. My first fix then lowered the background by 14 dB under the voice,
+    and its tests checked the number rather than how it sounded.
+  - How it was found: you listened to the first video, and then to the first
+    mix.
+  - What you did: you asked for the clip sound under the voice, levels in
+    config, and no drop by default. ADR 0016 and a test that failed on the old
+    default cover it.
+
+  Please check two things, because the log is written in your voice:
+  - Your wording: change anything that doesn't sound like you.
+  - Where the mistake started: the entry says the pipeline dropped the audio "as
+    ADR 0007 said". I don't know whether you or the AI first proposed that, so
+    I left it neutral.
+
+  Shall I commit it as docs: add AI log entry on the silent video?

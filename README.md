@@ -1,5 +1,7 @@
 # holywater-video-generator
 
+> **For the reviewer:** start with [REVIEWER_REPORT.md](REVIEWER_REPORT.md), the report with the answers to the test task.
+
 A proof-of-concept video generator. It takes a 1–3 sentence idea and makes one 8–30 s vertical (9:16) video of 1–2 shots, in which a line from the idea is spoken word for word.
 
 - The text in double quotes is the spoken line. With no quotes, the whole idea is spoken.
